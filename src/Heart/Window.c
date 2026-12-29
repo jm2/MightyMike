@@ -465,11 +465,28 @@ void PresentIndexedFramebuffer(void)
 	//-------------------------------------------------------------------------
 	// Present framebuffer
 
+	if (gSmokeTestTouchOverlay)
+		RevealTouchControlsForTest();
+
 #if GLRENDER
 	GLRender_PresentFramebuffer();
 #else
 	SDLRender_PresentFramebuffer();
 #endif
+
+	//-------------------------------------------------------------------------
+	// Automated smoke test: quit cleanly once enough frames have been presented
+
+	if (gSmokeTestFrames > 0)
+	{
+		static int smokeFramesPresented = 0;
+		if (++smokeFramesPresented >= gSmokeTestFrames)
+		{
+			SDL_Log("SMOKE: presented %d frames (touch overlay %s)", smokeFramesPresented,
+					IsTouchControlsVisible() ? "visible" : "hidden");
+			CleanQuit();
+		}
+	}
 
 	//-------------------------------------------------------------------------
 	// Update debug info

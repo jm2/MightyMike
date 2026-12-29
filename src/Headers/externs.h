@@ -61,6 +61,8 @@ extern	Boolean					gGameIsDemoFlag;
 extern	short					gPrefsFolderVRefNum;
 extern	long					gPrefsFolderDirID;
 extern	Boolean					gPrefsFolderOverride;		// set at boot if the platform picks its own prefs folder
+extern	int						gSmokeTestFrames;			// --smoke-test-frames: quit after presenting this many frames
+extern	Boolean					gSmokeTestTouchOverlay;		// --smoke-touch-overlay: show the touch controls from the start
 extern	Boolean					gGlobalFlagList[MAX_GLOBAL_FLAGS];
 
 #pragma mark - Main

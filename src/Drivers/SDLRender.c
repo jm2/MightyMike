@@ -7,6 +7,7 @@
 #include "renderdrivers.h"
 #include "framebufferfilter.h"
 #include "touch_overlay.h"
+#include "input.h"
 
 #if _DEBUG
 #define CHECK_SDL_ERROR(success)										\
@@ -145,6 +146,7 @@ static SDL_Texture* GetTouchAtlasTexture(void)
 	else
 	{
 		gTouchAtlasFailed = true;
+		DisableTouchControls();
 	}
 
 	return gTouchAtlasTexture;

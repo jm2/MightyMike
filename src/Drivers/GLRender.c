@@ -23,6 +23,7 @@
 #include "renderdrivers.h"
 #include "framebufferfilter.h"
 #include "touch_overlay.h"
+#include "input.h"
 
 #include <SDL3/SDL_opengl.h>
 #include <SDL3/SDL_opengl_glext.h>
@@ -304,6 +305,7 @@ static GLuint GetTouchAtlasTexture(void)
 	if (!atlas)
 	{
 		gTouchAtlasFailed = true;
+		DisableTouchControls();
 		return 0;
 	}
 

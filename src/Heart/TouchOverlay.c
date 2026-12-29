@@ -145,7 +145,14 @@ SDL_Surface* TouchOverlay_LoadAtlas(void)
 		return NULL;
 	}
 
+#if SDL_VERSION_ATLEAST(3, 4, 0)
 	SDL_Surface* png = SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes, (size_t) size), true);
+#else
+	// Only reachable when building against an older system SDL; every official build
+	// uses the pinned SDL submodule.
+	SDL_Surface* png = NULL;
+	SDL_SetError("decoding PNG requires SDL 3.4 or newer");
+#endif
 	DisposePtr(bytes);
 
 	if (!png)

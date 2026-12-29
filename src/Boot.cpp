@@ -23,6 +23,8 @@ extern "C"
 	SDL_Window* gSDLWindow = nullptr;
 	FSSpec gDataSpec;
 	Boolean gPrefsFolderOverride = false;
+	int gSmokeTestFrames = 0;
+	Boolean gSmokeTestTouchOverlay = false;
 
 	void GameMain(void);
 }
@@ -124,9 +126,45 @@ verify:
 	return dataPath;
 }
 
+#if !MM_MOBILE
+// Command-line flags for automated tests:
+//   --smoke-test-frames N    quit cleanly after presenting N frames
+//   --smoke-touch-overlay    show the on-screen touch controls from the start
+static void ParseCommandLine(int argc, char** argv)
+{
+	for (int i = 1; i < argc; i++)
+	{
+		std::string arg = argv[i];
+
+		if (arg == "--smoke-test-frames")
+		{
+			if (i + 1 >= argc)
+				throw std::runtime_error("--smoke-test-frames requires a value");
+			const char* value = argv[++i];
+			char* end = nullptr;
+			long frames = strtol(value, &end, 10);
+			if (end == value || *end != '\0' || frames < 1 || frames > 36000)
+				throw std::runtime_error(std::string("Invalid --smoke-test-frames value '") + value + "' (expected 1..36000)");
+			gSmokeTestFrames = (int) frames;
+		}
+		else if (arg == "--smoke-touch-overlay")
+		{
+			gSmokeTestTouchOverlay = true;
+		}
+	}
+
+	if (gSmokeTestTouchOverlay && !gSmokeTestFrames)
+		throw std::runtime_error("--smoke-touch-overlay requires --smoke-test-frames");
+}
+#endif
+
 static void Boot(int argc, char** argv)
 {
 	const char* executablePath = argc > 0 ? argv[0] : NULL;
+
+#if !MM_MOBILE
+	ParseCommandLine(argc, argv);
+#endif
 
 	SDL_SetAppMetadata(GAME_FULL_NAME, GAME_VERSION, GAME_IDENTIFIER);
 #if _DEBUG

@@ -33,9 +33,9 @@ static inline uint32_t RGBColorToU16_565(const RGBColor* color)
 static inline uint32_t RGBColorToU32(const RGBColor* color)
 {
 	return	0x000000FF
-			| ((color->red   >> 8) << 24)
-			| ((color->green >> 8) << 16)
-			| ((color->blue  >> 8) << 8);
+			| ((uint32_t) (color->red   >> 8) << 24)
+			| ((uint32_t) (color->green >> 8) << 16)
+			| ((uint32_t) (color->blue  >> 8) << 8);
 }
 
 static inline RGBColor U32ToRGBColor(const uint32_t color)

@@ -86,6 +86,7 @@ static TouchContext			gTouchLayoutLastContext = kTouchContext_Menu;
 static TouchConfig			gTouchLayoutLastConfig = {0};
 static bool					gTouchNeeds[NUM_CONTROL_NEEDS];
 static bool					gBackgroundPausePending = false;
+static bool					gTouchUnavailable = false;
 
 
 /**********************/
@@ -218,6 +219,22 @@ void HideTouchControls(void)
 {
 	TouchControls_Hide(&gTouchState);
 	SDL_memset(gTouchNeeds, 0, sizeof(gTouchNeeds));
+}
+
+void RevealTouchControlsForTest(void)
+{
+	if (!gTouchUnavailable)
+		gTouchState.visible = true;
+}
+
+void DisableTouchControls(void)
+{
+	// Invisible controls would be worse than none: stop listening to the touchscreen
+	if (!gTouchUnavailable)
+		SDL_Log("Touch controls disabled: the overlay can't be drawn");
+	gTouchUnavailable = true;
+	TouchControls_ClearFingers(&gTouchState);
+	HideTouchControls();
 }
 
 bool ConsumePendingBackgroundPause(void)
@@ -454,6 +471,8 @@ void UpdateInput(void)
 		// mouse/pen-emulated touch, or gamepad touchpads).
 		case SDL_EVENT_FINGER_DOWN:
 		{
+			if (gTouchUnavailable)
+				break;
 			SDL_TouchID tid = event.tfinger.touchID;
 			SDL_TouchDeviceType dtype = SDL_GetTouchDeviceType(tid);
 			const char* dname = SDL_GetTouchDeviceName(tid);
