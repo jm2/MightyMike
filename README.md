@@ -4,7 +4,11 @@ This is Pangea Software's **Mighty Mike** updated to run on modern systems.
 Set in a toy store, this top-down action game is a staple of 90's Macintosh games.
 It was initially published in 1995 under the name **Power Pete**.
 
-**Download the game for macOS, Windows or Linux here:** https://github.com/jorio/MightyMike/releases
+**Download the game for macOS, Windows, Linux, Android, iOS/iPadOS or tvOS here:** https://github.com/jm2/MightyMike/releases
+
+The Android, iOS and tvOS builds are meant for sideloading. The Android APK installs directly;
+the iOS `.ipa` and tvOS app are unsigned and must be signed for your device first
+(for example with AltStore, Sideloadly, or your own Apple ID in Xcode).
 
 ![Screenshot](docs/screenshot.png)
 
@@ -16,12 +20,15 @@ It does bring a few enhancements, such as:
 - Widescreen mode
 - Framerate cap removal (with movement interpolation)
 - Twin-stick gamepad controls
+- Ports to Android (phones, tablets, Android TV), iPhone, iPad and Apple TV
+- On-screen twin-stick touch controls on phones, tablets and touchscreen PCs, with adjustable size, opacity and stick placement
 
 ## Documentation
 
-- [BUILD.md](BUILD.md) — How to build on macOS, Windows or Linux.
+- [BUILD.md](BUILD.md) — How to build on macOS, Windows, Linux, Android, iOS or tvOS, and how releases are made.
 - [CHANGELOG.md](CHANGELOG.md) — Mighty Mike version history.
 - [LICENSE.md](LICENSE.md) — Licensing information (see also below).
+- [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) — Notices for bundled libraries and data.
 - [Instructions.pdf](docs/Instructions.pdf) — Mighty Mike 2.0 instruction manual.
 - [Power Pete Survival Guide](docs/SurvivalGuide.pdf)
 - [Mighty Mike Game Engine Information](docs/MightyMikeGameEngineInformation.md) (1997)
