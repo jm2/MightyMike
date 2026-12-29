@@ -33,6 +33,20 @@ def manifest_test(scratch):
     assert (assets / "Data/files.txt").read_text() == "Data/a.bin\nData/z file.bin\n"
     run(command)
     assert marker.read_bytes() == before, "manifest is not deterministic"
+    # The Android Gradle plugin leaves these out of the APK, so listing them would make
+    # extraction fail at startup.
+    for name in (".DS_Store", "_build/stray.bin", "backup.bin~", "Thumbs.db", "notes.SCC",
+                 "Picasa.INI", "sub/CVS/Entries", "sub/.hidden/x.bin", ".git/config"):
+        write(assets / "Data" / name, "not packaged")
+    run(command)
+    assert (assets / "Data/files.txt").read_text() == "Data/a.bin\nData/z file.bin\n"
+    assert marker.read_bytes() == before, "files the APK omits changed the content identity"
+    write(assets / "Data/_kept.bin", "packaged")  # only directories starting with _ are dropped
+    run(command)
+    assert (assets / "Data/files.txt").read_text() == "Data/_kept.bin\nData/a.bin\nData/z file.bin\n"
+    (assets / "Data/_kept.bin").unlink()
+    run(command)
+    assert marker.read_bytes() == before
     write(assets / "Data/z file.bin", "after")
     run(command)
     assert marker.read_bytes() != before, "same-version content change did not change identity"

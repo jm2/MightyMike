@@ -529,6 +529,24 @@ static void TestContextSwitchAndOffMode(void)
 	for (int i = 0; i < TOUCH_MAX_FINGERS; i++)
 		held += st.fingers[i].active;
 	CHECK(held == 1);
+
+	// The other direction: Pause is held while the pause menu opens, and the player taps
+	// Confirm in the menu's first frame. The held Pause finger goes; the tap must not.
+	TouchControls_Reset(&st);
+	st.lastContext = kTouchContext_Gameplay;
+	CHECK(Down(&st, &cfg, &game, 1, game.sticks[kTouchStick_Aim].restX, game.sticks[kTouchStick_Aim].restY));
+	CHECK(Down(&st, &cfg, &game, 2, pause->cx, pause->cy));
+	TouchControls_Evaluate(&st, &cfg, &game);
+	CHECK(st.output.pause);
+	CHECK(Down(&st, &cfg, &menu, 3, ok->cx, ok->cy));
+	TouchControls_Evaluate(&st, &cfg, &menu);
+	CHECK(st.output.uiConfirm);
+	CHECK(!st.output.pause && !st.output.fire);
+	held = 0;
+	for (int i = 0; i < TOUCH_MAX_FINGERS; i++)
+		if (st.fingers[i].active)
+			held += st.fingers[i].id == 3 ? 1 : 100;
+	CHECK(held == 1);
 }
 
 static void TestSameFrameTapAndPruning(void)

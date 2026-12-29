@@ -48,7 +48,7 @@ static fs::path GetAndroidAssetRoot(void)
 	if (fs::exists(internalStorage / "Data" / ".asset-content", ec))
 		fs::remove_all(internalStorage / "Data", ec);
 
-	return internalStorage / "ExtractedAssets";
+	return AndroidAssetExtractionRoot(internalStorage);
 }
 #endif
 

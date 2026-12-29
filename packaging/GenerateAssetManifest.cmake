@@ -26,12 +26,37 @@ if(ASSETS_DIR MATCHES ";")
 endif()
 validate_asset_names("${ASSETS_DIR}/Data")
 
+# The Android Gradle plugin leaves some files out of the APK (its default ignoreAssetsPattern,
+# matched case-insensitively): dotfiles and dot-directories, directories starting with "_",
+# *.scc, *~, CVS, Thumbs.db and picasa.ini. Listing one would make extraction fail at startup,
+# looking for a file the APK lacks, so skip them here too.
+function(asset_is_packaged asset out_var)
+    string(TOLOWER "${asset}" lowered)
+    string(REPLACE "/" ";" parts "${lowered}")
+    list(LENGTH parts count)
+    set(index 0)
+    foreach(part IN LISTS parts)
+        math(EXPR index "${index} + 1")
+        if(part MATCHES "^\\." OR part MATCHES "(\\.scc|~)$"
+                OR part STREQUAL "cvs" OR part STREQUAL "thumbs.db" OR part STREQUAL "picasa.ini"
+                OR (index LESS count AND part MATCHES "^_"))
+            set(${out_var} FALSE PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+    set(${out_var} TRUE PARENT_SCOPE)
+endfunction()
+
 file(GLOB_RECURSE asset_files LIST_DIRECTORIES false RELATIVE "${ASSETS_DIR}" "${ASSETS_DIR}/Data/*")
 list(SORT asset_files)
 set(manifest "")
 set(content_manifest "")
 foreach(asset IN LISTS asset_files)
     if(asset STREQUAL "Data/files.txt" OR asset STREQUAL "Data/content.sha256")
+        continue()
+    endif()
+    asset_is_packaged("${asset}" packaged)
+    if(NOT packaged)
         continue()
     endif()
     if(asset MATCHES "[\r\n]")
