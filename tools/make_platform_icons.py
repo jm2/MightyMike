@@ -58,14 +58,19 @@ def curtain_background(width, height):
     return cover(bg, width, height).filter(ImageFilter.GaussianBlur(max(1, height // 160)))
 
 
+def curtain_band(width, height):
+    """A logo-free band of the title screen's curtain, stretched and darkened to fill width x height."""
+    title = load_title()
+    # The band sits below the medallion; the stripes are vertical, so stretching keeps their look.
+    band = title.crop((0, 362, title.width, 442))
+    bg = band.resize((width, height), Image.LANCZOS).filter(ImageFilter.GaussianBlur(max(1, height // 90)))
+    return Image.blend(bg, Image.new("RGB", bg.size, (0, 0, 0)), 0.25)
+
+
 def title_on_curtain(width, height):
     """The full title screen centered on a curtain background (for wide aspect ratios)."""
     title = load_title()
-    # Stretch a logo-free band of the curtain (below the medallion) to fill the background;
-    # the stripes are vertical, so stretching keeps their look.
-    band = title.crop((0, 362, title.width, 442))
-    bg = band.resize((width, height), Image.LANCZOS).filter(ImageFilter.GaussianBlur(height // 90))
-    bg = Image.blend(bg, Image.new("RGB", bg.size, (0, 0, 0)), 0.25)
+    bg = curtain_band(width, height)
     scale = height / title.height
     title = title.resize((round(title.width * scale), height), Image.LANCZOS)
 
@@ -113,14 +118,25 @@ def ios():
          optimize=True)
 
 
+def medallion_layer(width, height, icon_fraction=0.8):
+    """The medallion centered on a transparent canvas: the front layer of a tvOS icon stack."""
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    side = round(height * icon_fraction)
+    icon = load_icon().resize((side, side), Image.LANCZOS)
+    layer.alpha_composite(icon, ((width - side) // 2, (height - side) // 2))
+    return layer
+
+
 def tvos():
     print("tvOS")
     brand = ("tvOSBuild", "MightyMike", "Assets.xcassets", "App Icon & Top Shelf Image.brandassets")
-    title = load_title()
-    save(cover(title, 400, 240, focus_y=0.3), *brand, "App Icon.imagestack", "Back.imagestacklayer",
-         "Content.imageset", "Icon-400x240.png", optimize=True)
-    save(cover(title, 1280, 768, focus_y=0.3), *brand, "App Icon - App Store.imagestack", "Back.imagestacklayer",
-         "Content.imageset", "Icon-1280x768.png", optimize=True)
+    # tvOS icons are layered image stacks (at least two layers with content) that tvOS
+    # moves in parallax on focus: an opaque curtain at the back, the medallion in front.
+    for stack, (w, h) in (("App Icon.imagestack", (400, 240)), ("App Icon - App Store.imagestack", (1280, 768))):
+        save(curtain_band(w, h), *brand, stack, "Back.imagestacklayer", "Content.imageset",
+             f"Icon-{w}x{h}.png", optimize=True)
+        save(medallion_layer(w, h), *brand, stack, "Front.imagestacklayer", "Content.imageset",
+             f"Icon-{w}x{h}-Front.png", optimize=True)
     save(title_on_curtain(1920, 720), *brand, "Top Shelf Image.imageset", "TopShelf-1920x720.png", optimize=True)
     save(title_on_curtain(2320, 720), *brand, "Top Shelf Image Wide.imageset", "TopShelf-2320x720.png", optimize=True)
 

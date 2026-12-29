@@ -95,8 +95,8 @@ The icons in `iOSBuild/MightyMike/Assets.xcassets` and `tvOSBuild/MightyMike/Ass
 | File | Size | Purpose |
 |------|------|---------|
 | `AppIcon.appiconset/Icon-1024.png` | 1024×1024 | iOS app icon (Xcode derives the other sizes) |
-| `App Icon.imagestack` | 400×240 | tvOS Home Screen icon |
-| `App Icon - App Store.imagestack` | 1280×768 | tvOS App Store icon |
+| `App Icon.imagestack` | 400×240 | tvOS Home Screen icon (layered: curtain back, medallion front) |
+| `App Icon - App Store.imagestack` | 1280×768 | tvOS App Store icon (same two layers) |
 | `Top Shelf Image.imageset` | 1920×720 | tvOS Top Shelf |
 | `Top Shelf Image Wide.imageset` | 2320×720 | tvOS wide Top Shelf |
 
