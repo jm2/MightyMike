@@ -29,6 +29,29 @@ extern "C"
 	void GameMain(void);
 }
 
+#if defined(__ANDROID__)
+// Where the APK's assets are unpacked. This must NOT be the root of internal storage:
+// SDL resolves a relative path like "Data/foo" against internal storage before it looks
+// in the APK, so files unpacked to <internal>/Data would shadow the APK's own copies and
+// an app update could never refresh them.
+static fs::path GetAndroidAssetRoot(void)
+{
+	char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
+	if (!prefPath)
+		throw std::runtime_error("Couldn't locate Android asset storage.");
+	fs::path internalStorage(prefPath);
+	SDL_free(prefPath);
+
+	// Builds that unpacked straight into <internal>/Data left a tree that would shadow
+	// the APK: remove it (only if our extraction marker says we created it).
+	std::error_code ec;
+	if (fs::exists(internalStorage / "Data" / ".asset-content", ec))
+		fs::remove_all(internalStorage / "Data", ec);
+
+	return internalStorage / "ExtractedAssets";
+}
+#endif
+
 #if defined(__TVOS__)
 // tvOS apps may only write to their (purgeable) Caches folder, which SDL_GetPrefPath
 // points to. Durable copies of the player's files live in NSUserDefaults (see userdatabackup.h).
@@ -60,14 +83,9 @@ static fs::path FindGameData(const char* executablePath)
 
 #if defined(__ANDROID__)
 	// The APK's assets were extracted to internal storage at boot (see ExtractAndroidAssets)
-	char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
-	if (prefPath)
-	{
-		dataPath = fs::path(prefPath) / "Data";
-		SDL_free(prefPath);
-		attemptNum = 3;		// don't look anywhere else
-		goto verify;
-	}
+	dataPath = GetAndroidAssetRoot() / "Data";
+	attemptNum = 3;		// don't look anywhere else
+	goto verify;
 #endif
 
 #if !(__APPLE__)
@@ -231,14 +249,7 @@ static void Boot(int argc, char** argv)
 #if defined(__ANDROID__)
 	// Android apps can't read their assets through regular file APIs: unpack them
 	// to internal storage (only when the APK's asset content has changed).
-	{
-		char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
-		if (!prefPath)
-			throw std::runtime_error("Couldn't locate Android asset storage.");
-		fs::path assetRoot(prefPath);
-		SDL_free(prefPath);
-		ExtractAndroidAssets(assetRoot);
-	}
+	ExtractAndroidAssets(GetAndroidAssetRoot());
 #endif
 
 	// Find path to game data folder

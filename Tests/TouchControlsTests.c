@@ -72,7 +72,7 @@ static void MakeLayout(TouchContext ctx, const TouchConfig* cfg, float aspect, c
 {
 	int h = 1000;
 	int w = (int) (h * aspect);
-	TouchControls_ComputeLayout(TouchControls_GetLogicalWidth(w, h), TOUCH_OVERLAY_HEIGHT, insets, ctx, cfg, out);
+	TouchControls_ComputeLayout(TouchControls_GetLogicalWidth(w, h), TouchControls_GetLogicalHeight(w, h), insets, ctx, cfg, out);
 }
 
 // Reveal the overlay with a tap on empty space and lift the finger
@@ -142,6 +142,13 @@ static void TestAppearanceHelpers(void)
 	CHECK(NEAR(TouchControls_GetLogicalWidth(1920, 1080), 480.0f * 16.0f / 9.0f));
 	CHECK(NEAR(TouchControls_GetLogicalWidth(1024, 768), 640.0f));
 	CHECK(TouchControls_GetLogicalWidth(0, 0) > 0.0f);
+	CHECK(NEAR(TouchControls_GetLogicalHeight(1920, 1080), TOUCH_OVERLAY_HEIGHT));
+	CHECK(TouchControls_GetLogicalHeight(0, 0) > 0.0f);
+	// Tall, narrow desktop windows: the width stops shrinking, so the height grows and
+	// the logical space keeps the window's aspect ratio (drawing matches hit-testing).
+	CHECK(NEAR(TouchControls_GetLogicalWidth(320, 640), TOUCH_OVERLAY_MIN_WIDTH));
+	CHECK(NEAR(TouchControls_GetLogicalHeight(320, 640), 720.0f));
+	CHECK(NEAR(TouchControls_GetLogicalWidth(320, 640) / TouchControls_GetLogicalHeight(320, 640), 0.5f));
 }
 
 static void TestOctants(void)
@@ -269,7 +276,8 @@ static void TestMenuLayout(void)
 
 static void TestGameplayLayoutAcrossAspectRatios(void)
 {
-	const float aspects[] = { 4.0f / 3.0f, 16.0f / 10.0f, 16.0f / 9.0f, 19.5f / 9.0f, 21.0f / 9.0f };
+	// 1:2 is a tall, narrow desktop window (mobile builds are locked to landscape)
+	const float aspects[] = { 0.5f, 4.0f / 3.0f, 16.0f / 10.0f, 16.0f / 9.0f, 19.5f / 9.0f, 21.0f / 9.0f };
 	const TouchSafeInsets notch = { .left = 0.05f, .right = 0.05f, .top = 0.0f, .bottom = 0.04f };
 
 	for (int scale = 0; scale < NUM_TOUCH_SCALE_LEVELS; scale++)
@@ -505,6 +513,22 @@ static void TestContextSwitchAndOffMode(void)
 	// Back to gameplay in Off mode: hidden again
 	TouchControls_Evaluate(&st, &off, &game);
 	CHECK(!st.visible);
+
+	// The layout switches to gameplay before the frame's events are read. A finger held
+	// over from the menu is dropped, but a press made in the new context must survive.
+	TouchControls_Reset(&st);
+	st.lastContext = kTouchContext_Menu;
+	CHECK(Down(&st, &cfg, &menu, 1, 0, -100));
+	TouchControls_Evaluate(&st, &cfg, &menu);
+	CHECK(st.visible);
+	CHECK(Down(&st, &cfg, &game, 2, game.sticks[kTouchStick_Move].restX + 30.0f, game.sticks[kTouchStick_Move].restY));
+	TouchControls_Evaluate(&st, &cfg, &game);
+	CHECK(st.output.moveMagnitude > 0.0f);
+	CHECK(!st.fingers[0].active || st.fingers[0].id == 2);
+	int held = 0;
+	for (int i = 0; i < TOUCH_MAX_FINGERS; i++)
+		held += st.fingers[i].active;
+	CHECK(held == 1);
 }
 
 static void TestSameFrameTapAndPruning(void)

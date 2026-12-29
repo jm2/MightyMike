@@ -156,9 +156,11 @@ static SDL_Texture* GetTouchAtlasTexture(void)
 // regardless of the game's logical presentation (letterboxing, integer scaling).
 static void DrawTouchOverlay(void)
 {
+	// The whole window in pixels: the current (logical) output size would only be
+	// the letterboxed game area, which is smaller than the touch layout's window.
 	int pw = 0;
 	int ph = 0;
-	if (!SDL_GetCurrentRenderOutputSize(gSDLRenderer, &pw, &ph))
+	if (!SDL_GetRenderOutputSize(gSDLRenderer, &pw, &ph))
 		return;
 
 	TouchOverlayQuad quads[TOUCH_OVERLAY_MAX_QUADS];

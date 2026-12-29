@@ -165,7 +165,7 @@ static void RefreshTouchLayout(void)
 		SDL_GetWindowSize(gSDLWindow, &winW, &winH);
 
 	float lw = TouchControls_GetLogicalWidth(winW, winH);
-	float lh = TOUCH_OVERLAY_HEIGHT;
+	float lh = TouchControls_GetLogicalHeight(winW, winH);
 	TouchSafeInsets insets = GetTouchSafeInsets();
 	TouchContext context = GetCurrentTouchContext();
 	TouchConfig cfg = GetCurrentTouchConfig();
@@ -478,7 +478,8 @@ void UpdateInput(void)
 			const char* dname = SDL_GetTouchDeviceName(tid);
 			TouchConfig cfg = GetCurrentTouchConfig();
 			bool wasVisible = gTouchState.visible;
-			if (TouchControls_HandleFingerDown(&gTouchState, &cfg, gTouchLayoutValid ? &gTouchLayout : NULL,
+			RefreshTouchLayout();		// a resize earlier in this batch may have invalidated it
+			if (TouchControls_HandleFingerDown(&gTouchState, &cfg, &gTouchLayout,
 					tid, dtype, dname, event.tfinger.fingerID, event.tfinger.x, event.tfinger.y))
 			{
 				if (!wasVisible)
@@ -491,7 +492,8 @@ void UpdateInput(void)
 		case SDL_EVENT_FINGER_MOTION:
 		{
 			SDL_TouchID tid = event.tfinger.touchID;
-			TouchControls_HandleFingerMotion(&gTouchState, gTouchLayoutValid ? &gTouchLayout : NULL,
+			RefreshTouchLayout();
+			TouchControls_HandleFingerMotion(&gTouchState, &gTouchLayout,
 					tid, SDL_GetTouchDeviceType(tid), SDL_GetTouchDeviceName(tid),
 					event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
 			break;

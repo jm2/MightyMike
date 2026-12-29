@@ -69,7 +69,10 @@ static void RestoreOne(const char* path, const void* data, long length, void* us
 
 	short refNum = 0;
 	if (noErr != FSpOpenDF(&spec, fsWrPerm, &refNum))
+	{
+		FSpDelete(&spec);		// an empty file would block every later restore attempt
 		return;
+	}
 
 	long count = length;
 	err = FSWrite(refNum, &count, (Ptr) data);

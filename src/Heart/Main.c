@@ -383,8 +383,10 @@ void PlayArea(void)
 		if (GetNewNeedState(kNeed_Radar))				// see if show radar
 			DisplayBunnyRadar();
 
-		if (GetNewNeedState(kNeed_UIPause) || IsCmdQPressed()			// see if abort game
-			|| ConsumePendingBackgroundPause())							// (auto-pause when a mobile app goes to the background)
+		// Consume the background request first, so that a short circuit can't leave it
+		// pending to reopen the pause dialog right after the player resumes.
+		Boolean backgroundPause = ConsumePendingBackgroundPause();	// (auto-pause when a mobile app goes to the background)
+		if (backgroundPause || GetNewNeedState(kNeed_UIPause) || IsCmdQPressed())	// see if abort game
 		{
 			PauseAllChannels(true);
 			gAbortGameFlag = AskIfQuit();
@@ -892,7 +894,8 @@ SaveGameFile	saveGame;
 
 	numBytes = sizeof(SaveGameFile);
 	iErr = FSWrite(fRefNum, &numBytes, (Ptr)&saveGame);
-	if (iErr != noErr || numBytes != sizeof(SaveGameFile))
+	Boolean wroteAll = (iErr == noErr && numBytes == sizeof(SaveGameFile));
+	if (!wroteAll)
 		DoAlert("Cannot write save file.");
 
 			/*  CLOSE THE FILE */
@@ -900,8 +903,8 @@ SaveGameFile	saveGame;
 	iErr = FSClose(fRefNum);
 	if (iErr != noErr)
 		DoAlert("Cannot Close Player Save File.  Disk may be locked or full.");
-	else
-		BackupUserDataFile(savePath);
+	else if (wroteAll)
+		BackupUserDataFile(savePath);			// never let a partial save replace a good backup
 }
 
 

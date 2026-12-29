@@ -259,9 +259,21 @@ float TouchControls_GetLogicalWidth(int windowWidth, int windowHeight)
 	float lw = TOUCH_OVERLAY_HEIGHT * (float)windowWidth / (float)windowHeight;
 
 	// Extremely tall/narrow windows: keep the layout usable.
-	if (lw < 360.0f)
-		lw = 360.0f;
+	if (lw < TOUCH_OVERLAY_MIN_WIDTH)
+		lw = TOUCH_OVERLAY_MIN_WIDTH;
 	return lw;
+}
+
+float TouchControls_GetLogicalHeight(int windowWidth, int windowHeight)
+{
+	if (windowWidth <= 0 || windowHeight <= 0)
+		return TOUCH_OVERLAY_HEIGHT;
+
+	// Where the width hits its minimum, grow the height instead, so that the logical
+	// space keeps the window's aspect ratio: drawing (one uniform scale) and touch
+	// hit-testing (normalized window coordinates) then always agree.
+	float lh = TOUCH_OVERLAY_MIN_WIDTH * (float)windowHeight / (float)windowWidth;
+	return lh > TOUCH_OVERLAY_HEIGHT ? lh : TOUCH_OVERLAY_HEIGHT;
 }
 
 /****************************/
@@ -549,11 +561,18 @@ bool TouchControls_HandleFingerDown(TouchControllerState* state,
 	if (!TouchControls_IsDirectTouchDeviceAllowed(touchID, deviceType, deviceName))
 		return false;
 
+	// The layout can switch between menus and gameplay before this frame's events are
+	// read: drop the old context's fingers now, so that Evaluate keeps this new press.
+	if (layout && state->lastContext != layout->context)
+	{
+		if (state->visible)
+			TouchControls_ClearFingers(state);
+		state->lastContext = layout->context;
+	}
+
 	bool wasVisible = state->visible;
 	state->visible = true;
 	state->mouseMotionAccum = 0.0f;
-	if (!wasVisible && layout)
-		state->lastContext = layout->context;
 
 	TouchFingerSlot* slot = FindFinger(state, touchID, fingerID);
 	if (!slot)
