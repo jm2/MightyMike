@@ -1397,9 +1397,9 @@ long				count;
 
 	count = sizeof(PrefsType);
 	iErr = FSWrite(refNum, &count, (Ptr)&gGamePrefs);
-	FSClose(refNum);
+	OSErr closeErr = FSClose(refNum);
 
-	if (iErr == noErr && count == sizeof(PrefsType))
+	if (iErr == noErr && count == sizeof(PrefsType) && closeErr == noErr)	// never back up a partial file
 		BackupUserDataFile(":MightyMike:Prefs");
 }
 
