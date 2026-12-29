@@ -292,6 +292,9 @@ elseif(APPLE)
 		# purgeable). Objective-C, so it isn't matched by the .c/.cpp/.h glob above.
 		enable_language(OBJC)
 		list(APPEND GAME_SOURCES ${GAME_SRCDIR}/Heart/TVOSStorage.m)
+		# Written for ARC (it never calls retain/release itself); without it, every
+		# mutableCopy of the store would leak.
+		set_source_files_properties(${GAME_SRCDIR}/Heart/TVOSStorage.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 	endif()
 endif()
 
@@ -811,12 +814,12 @@ if(MM_INSTALL)
 	set(CPACK_DEBIAN_PACKAGE_SECTION "games")
 	set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 	set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "${CPACK_PACKAGE_HOMEPAGE_URL}")
-	# An SDL built here and bundled dlopen()s its platform libraries, so keep manual
-	# dependencies for it. Any other shared SDL comes from the distribution.
-	set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
-	if(NOT SDL_STATIC AND NOT (MM_BUNDLE_SDL AND BUILD_SDL_FROM_SOURCE))
-		set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-	endif()
+	# dpkg-shlibdeps derives versioned dependencies (e.g. the glibc floor) from every
+	# shipped ELF file, including a bundled SDL, which it finds in the private libdir.
+	# An SDL built here dlopen()s its platform libraries, so those stay manual below.
+	set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+	set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS "${CPACK_PACKAGING_INSTALL_PREFIX}/${MM_PRIVATE_LIBDIR}")
+	string(REGEX REPLACE "^/" "" CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS "${CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS}")
 	set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libstdc++6, libgcc-s1, libgl1, libglx0, libopengl0")
 	# A source-built SDL dlopen()s these at runtime (not in DT_NEEDED), and only one of
 	# X11/Wayland is needed on any given host, so they are Recommends rather than hard Depends.

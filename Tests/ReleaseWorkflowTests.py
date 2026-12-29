@@ -17,15 +17,32 @@ release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
 
+def release_workflow_text():
+    # Until a maintainer installs it, the fork's release workflow is staged in
+    # .github/pending-workflows/ (see the README there); test that copy while it exists.
+    staged = ROOT / ".github/pending-workflows/ReleaseBuilds.yml"
+    installed = ROOT / ".github/workflows/ReleaseBuilds.yml"
+    return (staged if staged.exists() else installed).read_text()
+
+
 class FakeGitHub:
     def __init__(self, failure=None, existing=False):
         self.failure = failure
         self.calls = []
         self.draft = existing
         self.public = False
-        self.uploaded = []
-        self.assets = []
+        self.assets = []    # the draft's asset list, as "release view" reports it
+        self.files = {}     # asset name -> uploaded bytes on disk, for "release download"
         self.body = "Existing notes"
+
+    def accept(self, file):
+        self.files[file.name] = file
+        if file.name not in {asset["name"] for asset in self.assets}:
+            self.assets.append({"name": file.name})
+
+    def remove_asset(self, name):
+        self.assets = [asset for asset in self.assets if asset["name"] != name]
+        self.files.pop(name, None)
 
     def call(self, *args, optional=False):
         self.calls.append(args)
@@ -40,21 +57,25 @@ class FakeGitHub:
         if command == "upload":
             assert self.draft and not self.public
             if self.failure == "upload":
-                raise RuntimeError("Injected partial upload failure")
-            self.uploaded = [Path(a) for a in args[3:] if a != "--clobber"]
+                raise RuntimeError("Injected upload failure before any asset was accepted")
+            for file in (Path(a) for a in args[3:] if a != "--clobber"):
+                self.accept(file)
+                if self.failure == "partial-upload" and file.name.endswith(".dmg"):
+                    raise RuntimeError("Injected upload failure after the DMG was accepted")
         if command == "download":
             if self.failure == "download":
                 raise RuntimeError("Injected verification download failure")
             directory = Path(args[args.index("--dir") + 1])
             directory.mkdir()
-            for file in self.uploaded:
-                shutil.copyfile(file, directory / file.name)
+            names = sorted(asset["name"] for asset in self.assets if asset["name"] in self.files)
+            for name in names:
+                shutil.copyfile(self.files[name], directory / name)
             if self.failure == "corrupt":
-                (directory / self.uploaded[0].name).write_text("corrupted")
+                (directory / names[0]).write_text("corrupted")
             if self.failure == "missing":
-                (directory / self.uploaded[0].name).unlink()
+                (directory / names[0]).unlink()
         if command == "edit" and "--draft=false" in args:
-            assert self.draft and self.uploaded
+            assert self.draft and self.files
             self.public = True
             self.draft = False
         return ""
@@ -100,7 +121,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertFalse(github.public)
 
     def test_upload_and_verification_failures_remain_private(self):
-        for failure in ("upload", "download", "corrupt", "missing"):
+        for failure in ("upload", "partial-upload", "download", "corrupt", "missing"):
             with self.subTest(failure=failure):
                 github = FakeGitHub(failure)
                 with self.assertRaises(RuntimeError):
@@ -139,7 +160,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(github.public)
 
     def test_workflow_gate_covers_every_build(self):
-        workflow = (ROOT / ".github/workflows/ReleaseBuilds.yml").read_text()
+        workflow = release_workflow_text()
         self.assertNotIn("types: [published]", workflow)
         publication = workflow.split("  publish-release:\n", 1)[1]
         needs = publication.split("    needs:\n", 1)[1].split("    if:", 1)[0]
@@ -153,7 +174,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("MightyMike-3.1.1-android.apk", release.expected_assets("3.1.1", False, True))
         self.assertIn("MightyMike-3.1.1-android-unsigned.apk", release.expected_assets("3.1.1", False, False))
 
-        workflow = (ROOT / ".github/workflows/ReleaseBuilds.yml").read_text()
+        workflow = release_workflow_text()
         android_section = workflow.split("  build-android:\n", 1)[1].split("  build-ios:\n", 1)[0]
         self.assertIn("ABIS: arm64-v8a x86_64", android_section)
         self.assertIn('"lib/arm64-v8a/libmain.so"', android_section)
@@ -164,7 +185,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("MightyMike-3.1.1-ios-dSYM.zip", expected)
         self.assertIn("MightyMike-3.1.1-tvos-dSYM.zip", expected)
 
-        workflow = (ROOT / ".github/workflows/ReleaseBuilds.yml").read_text()
+        workflow = release_workflow_text()
         ios_section = workflow.split("  build-ios:\n", 1)[1].split("  build-tvos:\n", 1)[0]
         tvos_section = workflow.split("  build-tvos:\n", 1)[1].split("  build-linux-deb:\n", 1)[0]
         self.assertIn("MightyMike-${{ env.GAME_VERSION }}-ios-dSYM.zip", ios_section)
@@ -180,13 +201,36 @@ class ReleaseTests(unittest.TestCase):
             uploads[signed] = self.root / f"signing-upload-{signed}"
             release.prepare(artifacts, uploads[signed], "3.1.1", signed, True)
         for previous, current in ((False, True), (True, False)):
+            # An upload that failed before accepting anything leaves nothing to clean up.
             github = FakeGitHub(failure="upload", existing=True)
             needs = copy.deepcopy(self.needs)
             needs["build-macos"]["outputs"]["signed"] = str(previous).lower()
             with self.assertRaises(RuntimeError):
                 release.publish(uploads[previous], "v3.1.1", needs, github)
+            self.assertEqual(github.assets, [])
             github.failure = None
             needs["build-macos"]["outputs"]["signed"] = str(current).lower()
+            release.publish(uploads[current], "v3.1.1", needs, github)
+            self.assertEqual(github.body, release.signing_notice(current) + "Existing notes")
+            self.assertTrue(github.public)
+
+            # An upload that failed after the DMG was accepted leaves the old signing's DMG
+            # on the draft: a retry with the other signing is refused before any change...
+            github = FakeGitHub(failure="partial-upload", existing=True)
+            needs["build-macos"]["outputs"]["signed"] = str(previous).lower()
+            with self.assertRaises(RuntimeError):
+                release.publish(uploads[previous], "v3.1.1", needs, github)
+            stale_dmg = next(name for name in github.files if name.endswith(".dmg"))
+            github.failure = None
+            needs["build-macos"]["outputs"]["signed"] = str(current).lower()
+            calls_before_retry = len(github.calls)
+            with self.assertRaisesRegex(RuntimeError, "Remove these assets from the draft and retry"):
+                release.publish(uploads[current], "v3.1.1", needs, github)
+            self.assertEqual([call[1] for call in github.calls[calls_before_retry:]], ["view"])
+            self.assertTrue(github.draft)
+            self.assertFalse(github.public)
+            # ...and succeeds once that DMG is removed from the draft.
+            github.remove_asset(stale_dmg)
             release.publish(uploads[current], "v3.1.1", needs, github)
             self.assertEqual(github.body, release.signing_notice(current) + "Existing notes")
             self.assertTrue(github.public)

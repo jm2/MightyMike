@@ -16,7 +16,7 @@ depends=('libglvnd' 'libx11' 'libxext' 'libxcursor' 'libxi' 'libxrandr'
 	'libxfixes' 'libxss' 'libxtst' 'libxkbcommon' 'wayland' 'libdecor' 'alsa-lib'
 	'libpulse' 'pipewire' 'dbus' 'libdrm' 'mesa' 'liburing' 'libusb'
 	'hicolor-icon-theme')
-makedepends=('cmake' 'ninja' 'git')
+makedepends=('cmake' 'ninja' 'git')   # no check(): BUILD_TESTING=OFF, so no Python needed
 options=('!lto' '!debug') # !lto keeps FP behavior predictable (pairs with -ffp-contract=off);
                           # !debug stops makepkg emitting a second mightymike-debug package
                           # (two .pkg.tar.zst would break the single-file copy in CI)
@@ -33,6 +33,7 @@ build() {
 		-DMM_INSTALL=ON \
 		-DBUILD_SDL_FROM_SOURCE=ON \
 		-DMM_BUNDLE_SDL=ON \
+		-DBUILD_TESTING=OFF \
 		-DCMAKE_INSTALL_PREFIX=/usr
 	cmake --build build-arch
 }

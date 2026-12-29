@@ -523,11 +523,13 @@ if __name__ == "__main__":
     # --deb / --rpm (Linux) select the package format and imply the package step; on their
     # own they run the whole pipeline so `build.py --deb` just works.
     if getattr(args, "deb", False) or getattr(args, "rpm", False):
-        args.package = True
-        if not (args.dependencies or args.configure or args.build):
+        # Only when no step was named: `--deb --package` must stay package-only, since the
+        # configure step would wipe the existing build directory.
+        if not (args.dependencies or args.configure or args.build or args.package):
             args.dependencies = True
             args.configure = True
             args.build = True
+        args.package = True
 
     if not (args.dependencies or args.configure or args.build or args.package):
         log("No build steps specified, running all of them.")

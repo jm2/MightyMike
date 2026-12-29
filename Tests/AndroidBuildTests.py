@@ -107,6 +107,11 @@ else:
     sys.exit('Unexpected CMake invocation: ' + repr(args))
 """)
     stub.chmod(0o755)
+    # build_android.ps1 requires Ninja on PATH before it configures; compilation is
+    # stubbed, so a no-op ninja lets the test run on hosts that build with Makefiles.
+    ninja = repo / "bin/ninja"
+    write(ninja, "#!/bin/sh\nexit 0\n")
+    ninja.chmod(0o755)
     env = dict(os.environ, PATH=str(stub.parent) + os.pathsep + os.environ["PATH"],
                ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk), ABIS="arm64-v8a",
                SKIP_GRADLE="1", MM_TEST_CMAKE=CMAKE)

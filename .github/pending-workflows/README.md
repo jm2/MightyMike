@@ -15,5 +15,6 @@ git rm -q .github/pending-workflows/README.md
 git commit -m "Install CI and release workflows"
 ```
 
-Until then the `release_workflow` and `version_metadata` tests, which read
-`.github/workflows/ReleaseBuilds.yml`, fail against the old workflow.
+Until then, pushing a version tag starts no release and pull requests get no CI.
+The `release_workflow` and `version_metadata` tests check the staged copy of
+`ReleaseBuilds.yml` while it is here, and the installed one afterwards.

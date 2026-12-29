@@ -52,6 +52,7 @@ modules:
       - -DMM_INSTALL=ON
       - -DBUILD_SDL_FROM_SOURCE=OFF
       - -DMM_BUNDLE_SDL=OFF
+      - -DBUILD_TESTING=OFF
     sources:
       # Repo root (this manifest lives in packaging/flatpak/). extern/Pomme must be present,
       # so clone with `git submodule update --init --recursive` before building.

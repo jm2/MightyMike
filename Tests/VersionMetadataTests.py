@@ -71,7 +71,12 @@ def main() -> None:
     require_text(root / "build.py", "version.properties")
     require_text(root / "build_ios.sh", "version.properties")
     require_text(root / "build_tvos.sh", "version.properties")
-    require_text(root / ".github/workflows/ReleaseBuilds.yml", "version.properties")
+    # The release workflow is staged in .github/pending-workflows/ until a maintainer
+    # installs it; check the staged copy while it exists.
+    release_workflow = root / ".github/pending-workflows/ReleaseBuilds.yml"
+    if not release_workflow.exists():
+        release_workflow = root / ".github/workflows/ReleaseBuilds.yml"
+    require_text(release_workflow, "version.properties")
 
     gradle = (root / "AndroidBuild/app/build.gradle").read_text(encoding="utf-8")
     for key in ("GAME_VERSION", "ANDROID_VERSION_CODE"):

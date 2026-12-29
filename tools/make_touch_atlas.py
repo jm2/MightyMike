@@ -373,7 +373,7 @@ def main():
     args = parser.parse_args()
 
     atlas = build_atlas()
-    os.makedirs(os.path.dirname(args.output), exist_ok=True)
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     atlas.save(args.output, optimize=True)
     print(f"Wrote {args.output} ({atlas.width}x{atlas.height})")
     return 0

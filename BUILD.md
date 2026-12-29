@@ -142,10 +142,14 @@ Players can change the layout under Settings → Touch Controls: show the overla
 
 ## CI release signing secrets
 
+> [!IMPORTANT]
+> If a `.github/pending-workflows/` folder exists, the CI and release workflows described here are staged in it, waiting for an account allowed to change workflows to install them. Until a maintainer moves them into `.github/workflows/` (its README has the commands), pushing a tag starts no release and the pull-request CI described in this file doesn't run.
+
 `.github/workflows/ReleaseBuilds.yml` starts production builds when a `vMAJOR.MINOR.PATCH` tag is pushed and requires the Android keystore secrets. The tag must match `version.properties`, and the newest release in `packaging/io.jor.mightymike.appdata.xml` must be that version. Every build must succeed before a complete, checksummed artifact bundle is uploaded to a draft GitHub Release on this repository; publication happens only after downloading and verifying every draft asset. Failed builds or uploads leave no public incomplete release. Re-run the failed workflow to retry; already public releases are never overwritten. For macOS, it uses Developer-ID signing + notarization when all six Apple secrets are configured, and falls back to an ad-hoc-signed, un-notarized `-unsigned.dmg` disk image when none are set (the release notes disclose its ad-hoc signing and lack of notarization); a partial Apple secret set fails the release instead of silently downgrading. Manual workflow runs are smoke builds and label credential-dependent outputs as **unsigned**; they are never attached to a release. The iOS and tvOS jobs intentionally emit unsigned sideload artifacts that must be re-signed before installation on hardware.
 
 To cut a release:
 
+1. Make sure the workflows are installed in `.github/workflows/` (see the note above).
 1. Set `GAME_VERSION` (and bump `ANDROID_VERSION_CODE` and `APPLE_BUILD_NUMBER`) in `version.properties`, add the release to `CHANGELOG.md` and `packaging/io.jor.mightymike.appdata.xml`, and set `pkgver` in `packaging/PKGBUILD`.
 1. Merge to `master`, then push a matching tag, e.g. `git tag v3.1.0 && git push origin v3.1.0`.
 
@@ -164,7 +168,7 @@ Distributions must include both [LICENSE.md](LICENSE.md) and [THIRD-PARTY-LICENS
 
 ## Tests
 
-`ctest --test-dir build` runs the unit and packaging tests: the touch-control logic and layouts, the touch icon atlas, Android asset extraction and build wrappers, the release publisher, and version metadata consistency.
+`ctest --test-dir build` runs the unit and packaging tests: the touch-control logic and layouts, the touch icon atlas, Android asset extraction and build wrappers, the release publisher, and version metadata consistency. The workflow checks read the release workflow from `.github/pending-workflows/` while it is staged there, and from `.github/workflows/` once it is installed.
 
 On Linux, `python3 Tests/StartupSmokeTests.py <path-to-MightyMike>` boots the real game with SDL's offscreen video and dummy audio backends, with and without the touch overlay, and checks that malformed smoke-test flags are refused. It uses two developer options:
 
