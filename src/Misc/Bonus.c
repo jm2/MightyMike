@@ -327,6 +327,8 @@ const int	radarCenterY = gGamePrefs.pfSize == PFSIZE_SMALL ? RADAR_CENTER_Y : ((
 	}
 
 
+	gIsGamePaused = true;												// (touch overlay switches to menu controls)
+
 	UpdateInput();														// eat keypress
 	
 	while (!UserWantsOut() && !GetNewNeedState(kNeed_Radar))			// wait for spacebar
@@ -337,6 +339,8 @@ const int	radarCenterY = gGamePrefs.pfSize == PFSIZE_SMALL ? RADAR_CENTER_Y : ((
 	}
 
 	UpdateInput();														// eat keypress
+
+	gIsGamePaused = false;
 
 	EraseStore();
 

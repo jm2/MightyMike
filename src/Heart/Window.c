@@ -542,6 +542,16 @@ void MoveToPreferredDisplay(void)
 
 void SetFullscreenMode(bool enforceDisplayPref)
 {
+#if MM_MOBILE
+	// Phones, tablets and TVs: the window always covers the whole screen.
+	(void) enforceDisplayPref;
+	if (gGamePrefs.displayMode == kDisplayMode_Windowed)
+		gGamePrefs.displayMode = kDisplayMode_FullscreenStretched;
+	SDL_SetWindowFullscreen(gSDLWindow, true);
+	OnChangeIntegerScaling();
+	return;
+#endif
+
 	if (gGamePrefs.displayMode == kDisplayMode_Windowed)
 	{
 		SDL_SetWindowFullscreen(gSDLWindow, false);
@@ -611,6 +621,10 @@ int GetMaxIntegerZoomForPreferredDisplay(void)
 
 void SetOptimalWindowSize(void)
 {
+#if MM_MOBILE
+	return;		// the OS owns the window's size and position
+#endif
+
 	SDL_DisplayID display = GetPreferredSDLDisplayID();
 	SDL_WindowFlags windowFlags = SDL_GetWindowFlags(gSDLWindow);
 	SDL_RestoreWindow(gSDLWindow);

@@ -7,6 +7,7 @@
 /****************************/
 
 #include "myglobals.h"
+#include "touch_controls.h"
 #include "objecttypes.h"
 #include "window.h"
 #include "picture.h"
@@ -84,6 +85,10 @@ static const char* GetKeyBindingName(int row, int col);
 static const char* GetPadBindingName(int row, int col);
 static void OnDone(void);
 static void OnChangeFullscreenMode(void);
+#if MM_MOBILE
+static void OnChangeMobileScaling(void);
+static Byte gMobileScaling = 0;		// 0: crisp, 1: stretched (maps to kDisplayMode_Fullscreen*)
+#endif
 static void OnChangePlayfieldSizeViaSettings(void);
 static void OnChangeDebugInfoInTitleBar(void);
 static void OnResetKeys(void);
@@ -147,6 +152,18 @@ static MenuItem gVideoMenu[] =
 		}
 	},
 	{ .type = kMenuItem_Separator },
+#if MM_MOBILE
+	{
+		.type = kMenuItem_Cycler, .cycler =
+		{
+			.caption = "scaling",
+			.callback = OnChangeMobileScaling,
+			.valuePtr = &gMobileScaling,
+			.numChoices = 2,
+			.choices = {"crisp", "stretched"},
+		},
+	},
+#else
 	{
 		.type = kMenuItem_Cycler, .cycler =
 		{
@@ -215,6 +232,7 @@ static MenuItem gVideoMenu[] =
 			},
 		}
 	},
+#endif // MM_MOBILE
 
 	{ .type = kMenuItem_Separator },
 
@@ -311,6 +329,7 @@ static MenuItem gPresentationMenu[] =
 			.choices = { "instantaneous", "charging batteries" },
 		}
 	},
+#if !MM_MOBILE
 	{
 		.type = kMenuItem_Cycler, .cycler =
 		{
@@ -321,9 +340,64 @@ static MenuItem gPresentationMenu[] =
 			.choices = { "no", "yes" },
 		}
 	},
+#endif
 	{ .type = kMenuItem_Action, .button = { .caption = "done", .callback = OnDone } },
 	{ .type = kMenuItem_END_SENTINEL },
 };
+
+#if !defined(__TVOS__)
+static MenuItem gTouchMenu[] =
+{
+	{ .type = kMenuItem_Label, .label = " TOUCH   CONTROLS" },
+	{ .type = kMenuItem_Separator },
+	{
+		.type = kMenuItem_Cycler, .cycler =
+		{
+			.caption = "on-screen controls",
+			.callback = nil,
+			.valuePtr = &gGamePrefs.touchOverlayMode,
+			.numChoices = NUM_TOUCH_OVERLAY_MODES,
+			.choices = { "show on touch", "menus only" },
+		}
+	},
+	{
+		.type = kMenuItem_Cycler, .cycler =
+		{
+			.caption = "move stick",
+			.callback = nil,
+			.valuePtr = &gGamePrefs.touchMoveStick,
+			.numChoices = NUM_TOUCH_MOVE_STICK_MODES,
+			.choices = { "fixed", "floating" },
+		}
+	},
+	{
+		.type = kMenuItem_Cycler, .cycler =
+		{
+			.caption = "opacity",
+			.callback = nil,
+			.valuePtr = &gGamePrefs.touchOpacity,
+			.numChoices = NUM_TOUCH_OPACITY_LEVELS,
+			.choices = { "low", "medium", "high" },
+		}
+	},
+	{
+		.type = kMenuItem_Cycler, .cycler =
+		{
+			.caption = "size",
+			.callback = nil,
+			.valuePtr = &gGamePrefs.touchScale,
+			.numChoices = NUM_TOUCH_SCALE_LEVELS,
+			.choices = { "small", "medium", "large" },
+		}
+	},
+	{ .type = kMenuItem_Separator },
+	{ .type = kMenuItem_Label, .label = "  LEFT THUMB:  walk" },
+	{ .type = kMenuItem_Label, .label = "  RIGHT THUMB:  aim and fire" },
+	{ .type = kMenuItem_Separator },
+	{ .type = kMenuItem_Action, .button = { .caption = "done", .callback = OnDone } },
+	{ .type = kMenuItem_END_SENTINEL },
+};
+#endif
 
 static MenuItem gKeyboardMenu[] =
 {
@@ -370,8 +444,13 @@ static MenuItem gRootMenu[] =
 {
 	{ .type = kMenuItem_Label, .label = " SETTINGS", },
 	{ .type = kMenuItem_Separator },
+#if !defined(__TVOS__)
 	{ .type = kMenuItem_Submenu, .submenu = {.caption = "configure keyboard",	.menu = gKeyboardMenu} },
+#endif
 	{ .type = kMenuItem_Submenu, .submenu = {.caption = "configure gamepad",	.menu = gGamepadMenu} },
+#if !defined(__TVOS__)
+	{ .type = kMenuItem_Submenu, .submenu = {.caption = "touch controls",		.menu = gTouchMenu} },
+#endif
 	{ .type = kMenuItem_Submenu, .submenu = {.caption = "video",				.menu = gVideoMenu} },
 	{ .type = kMenuItem_Submenu, .submenu = {.caption = "audio",				.menu = gAudioMenu} },
 	{ .type = kMenuItem_Submenu, .submenu = {.caption = "presentation",			.menu = gPresentationMenu} },
@@ -483,6 +562,12 @@ static void RemapRedToGray(int row)
 
 static void OnMenuEntered(void)
 {
+#if MM_MOBILE
+	if (gMenu == gVideoMenu)
+	{
+		gMobileScaling = (gGamePrefs.displayMode == kDisplayMode_FullscreenCrisp) ? 0 : 1;
+	}
+#else
 	if (gMenu == gVideoMenu)
 	{
 		{
@@ -505,6 +590,7 @@ static void OnMenuEntered(void)
 			gMenu[row].cycler.numChoices = numDisplays;
 		}
 	}
+#endif
 }
 
 /****************************/
@@ -549,6 +635,14 @@ static void OnChangeFullscreenMode(void)
 {
 	SetFullscreenMode(true);
 }
+
+#if MM_MOBILE
+static void OnChangeMobileScaling(void)
+{
+	gGamePrefs.displayMode = gMobileScaling ? kDisplayMode_FullscreenStretched : kDisplayMode_FullscreenCrisp;
+	SetFullscreenMode(true);
+}
+#endif
 
 static void OnChangePlayfieldSizeViaSettings(void)
 {

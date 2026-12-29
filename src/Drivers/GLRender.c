@@ -22,6 +22,7 @@
 #include "misc.h"
 #include "renderdrivers.h"
 #include "framebufferfilter.h"
+#include "touch_overlay.h"
 
 #include <SDL3/SDL_opengl.h>
 #include <SDL3/SDL_opengl_glext.h>
@@ -63,6 +64,8 @@ static SDL_GLContext gGLContext = NULL;
 static GLuint gFrameTexture = 0;
 static GLuint gFramePBO = 0;
 static GLint gMaxTextureSize = 0;
+static GLuint gTouchAtlasTexture = 0;
+static bool gTouchAtlasFailed = false;
 
 const char* gRendererName = "NULL";
 Boolean gCanDoHQStretch = true;
@@ -248,6 +251,13 @@ void GLRender_Shutdown(void)
 
 	DeleteTextureAndPBO();
 
+	if (gTouchAtlasTexture != 0)
+	{
+		glDeleteTextures(1, &gTouchAtlasTexture);
+		gTouchAtlasTexture = 0;
+	}
+	gTouchAtlasFailed = false;
+
 	if (gGLContext)
 	{
         SDL_GL_DestroyContext(gGLContext);
@@ -283,6 +293,84 @@ static SDL_Rect GetViewportSize(void)
 		.w = size.x,
 		.h = size.y
 	};
+}
+
+static GLuint GetTouchAtlasTexture(void)
+{
+	if (gTouchAtlasTexture != 0 || gTouchAtlasFailed)
+		return gTouchAtlasTexture;
+
+	SDL_Surface* atlas = TouchOverlay_LoadAtlas();
+	if (!atlas)
+	{
+		gTouchAtlasFailed = true;
+		return 0;
+	}
+
+	// The frame PBO must not be bound, otherwise the pixel pointer would be read as a PBO offset
+	glBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, 0);
+
+	glGenTextures(1, &gTouchAtlasTexture);
+	glBindTexture(GL_TEXTURE_2D, gTouchAtlasTexture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, atlas->pitch / 4);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, atlas->w, atlas->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, atlas->pixels);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	CHECK_GL_ERROR();
+
+	SDL_DestroySurface(atlas);
+
+	glBindTexture(GL_TEXTURE_2D, gFrameTexture);
+	return gTouchAtlasTexture;
+}
+
+// Returns true if anything was drawn.
+static bool DrawTouchOverlay(int drawableWidth, int drawableHeight)
+{
+	TouchOverlayQuad quads[TOUCH_OVERLAY_MAX_QUADS];
+	int numQuads = TouchOverlay_BuildQuads(drawableWidth, drawableHeight, quads, TOUCH_OVERLAY_MAX_QUADS);
+	if (numQuads <= 0)
+		return false;
+
+	GLuint atlas = GetTouchAtlasTexture();
+	if (atlas == 0)
+		return false;
+
+	// Draw over the entire window (including letterbox bars) in pixel units
+	glViewport(0, 0, drawableWidth, drawableHeight);
+	glMatrixMode(GL_PROJECTION);
+	glLoadIdentity();
+	glOrtho(0, drawableWidth, drawableHeight, 0, 0, 1000);
+	glMatrixMode(GL_MODELVIEW);
+	glLoadIdentity();
+
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);		// atlas is premultiplied
+	glBindTexture(GL_TEXTURE_2D, atlas);
+
+	glBegin(GL_QUADS);
+	for (int i = 0; i < numQuads; i++)
+	{
+		const TouchOverlayQuad* q = &quads[i];
+		float c = q->tint * q->alpha;
+		glColor4f(c, c, c, q->alpha);
+		glTexCoord2f(q->u0, q->v1); glVertex3f(q->x,        q->y + q->h, 0);
+		glTexCoord2f(q->u1, q->v1); glVertex3f(q->x + q->w, q->y + q->h, 0);
+		glTexCoord2f(q->u1, q->v0); glVertex3f(q->x + q->w, q->y,        0);
+		glTexCoord2f(q->u0, q->v0); glVertex3f(q->x,        q->y,        0);
+	}
+	glEnd();
+	CHECK_GL_ERROR();
+
+	glColor4f(1, 1, 1, 1);
+	glDisable(GL_BLEND);
+	glBindTexture(GL_TEXTURE_2D, gFrameTexture);
+	return true;
 }
 
 void GLRender_PresentFramebuffer(void)
@@ -380,6 +468,25 @@ void GLRender_PresentFramebuffer(void)
 	glTexCoord2f(   0,    0); glVertex3f( 0,  0, 0);
 	glEnd();
 	CHECK_GL_ERROR();
+
+	//-------------------------------------------------------------------------
+	// Draw the touch overlay on top, at native resolution
+
+	{
+		int dw = 0;
+		int dh = 0;
+		SDL_GetWindowSizeInPixels(gSDLWindow, &dw, &dh);
+		if (DrawTouchOverlay(dw, dh))
+		{
+			// The overlay may extend into the letterbox bars, so keep clearing the
+			// back buffers for as long as it's shown (and a couple frames after).
+			if (needClear < 3)
+				needClear = 3;
+
+			// Restore the game's viewport for the next frame
+			glViewport(viewportRect.x, viewportRect.y, viewportRect.w, viewportRect.h);
+		}
+	}
 
 	SDL_GL_SwapWindow(gSDLWindow);
 

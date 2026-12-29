@@ -675,10 +675,13 @@ long		createdDirID;
 
 			/* CHECK PREFERENCES FOLDER */
 
-	iErr = FindFolder(kOnSystemDisk,kPreferencesFolderType,kDontCreateFolder,		// locate the folder
-					&gPrefsFolderVRefNum,&gPrefsFolderDirID);
-	if (iErr != noErr)
-		DoFatalAlert("Cannot locate Preferences folder.  Be sure you have a valid Preferences folder in your System Folder.");
+	if (!gPrefsFolderOverride)
+	{
+		iErr = FindFolder(kOnSystemDisk,kPreferencesFolderType,kDontCreateFolder,		// locate the folder
+						&gPrefsFolderVRefNum,&gPrefsFolderDirID);
+		if (iErr != noErr)
+			DoFatalAlert("Cannot locate Preferences folder.  Be sure you have a valid Preferences folder in your System Folder.");
+	}
 
 	iErr = DirCreate(gPrefsFolderVRefNum,gPrefsFolderDirID,"MightyMike",&createdDirID);		// make MightyMike folder in there
 }

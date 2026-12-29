@@ -9,6 +9,10 @@
 #include "PommeFiles.h"
 #include "PommeInit.h"
 
+#if defined(__ANDROID__)
+#include "assetextract.h"
+#endif
+
 extern "C"
 {
 	#include "externs.h"
@@ -18,15 +22,51 @@ extern "C"
 
 	SDL_Window* gSDLWindow = nullptr;
 	FSSpec gDataSpec;
+	Boolean gPrefsFolderOverride = false;
 
 	void GameMain(void);
 }
+
+#if defined(__TVOS__)
+// tvOS apps may only write to their (purgeable) Caches folder, which SDL_GetPrefPath
+// points to. Durable copies of the player's files live in NSUserDefaults (see userdatabackup.h).
+static void SetUpTVOSPrefsFolder(void)
+{
+	char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
+	if (!prefPath)
+		return;
+
+	fs::path folder(prefPath);
+	SDL_free(prefPath);
+
+	std::error_code ec;
+	fs::create_directories(folder, ec);
+
+	// HostPathToFSSpec gives us the spec of an item inside `folder`: its parID is the folder's dirID.
+	FSSpec spec = Pomme::Files::HostPathToFSSpec(folder / "MightyMike");
+	gPrefsFolderVRefNum = spec.vRefNum;
+	gPrefsFolderDirID = spec.parID;
+	gPrefsFolderOverride = true;
+}
+#endif
 
 static fs::path FindGameData(const char* executablePath)
 {
 	fs::path dataPath;
 
 	int attemptNum = 0;
+
+#if defined(__ANDROID__)
+	// The APK's assets were extracted to internal storage at boot (see ExtractAndroidAssets)
+	char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
+	if (prefPath)
+	{
+		dataPath = fs::path(prefPath) / "Data";
+		SDL_free(prefPath);
+		attemptNum = 3;		// don't look anywhere else
+		goto verify;
+	}
+#endif
 
 #if !(__APPLE__)
 	attemptNum++;		// skip macOS special case #0
@@ -38,9 +78,13 @@ static fs::path FindGameData(const char* executablePath)
 tryAgain:
 	switch (attemptNum)
 	{
-		case 0:			// special case for macOS app bundles
+		case 0:			// special case for app bundles
 			dataPath = executablePath;
-			dataPath = dataPath.parent_path().parent_path() / "Resources";
+#if defined(__IOS__) || defined(__TVOS__)
+			dataPath = dataPath.parent_path() / "Data";						// flat iOS/tvOS bundle
+#else
+			dataPath = dataPath.parent_path().parent_path() / "Resources";	// macOS bundle
+#endif
 			break;
 
 		case 1:
@@ -56,6 +100,9 @@ tryAgain:
 			throw std::runtime_error("Couldn't find the Data folder.");
 	}
 
+#if defined(__ANDROID__)
+verify:
+#endif
 	attemptNum++;
 
 	dataPath = dataPath.lexically_normal();
@@ -91,6 +138,29 @@ static void Boot(int argc, char** argv)
 	// Start our "machine"
 	Pomme::Init();
 
+#if defined(__TVOS__)
+	SetUpTVOSPrefsFolder();
+#endif
+
+	// Keep touch and mouse/pen input streams strictly separated so that desktop mice,
+	// pens, trackpads, and synthetic touch-to-mouse events never spuriously
+	// activate or dismiss the touch overlay.
+	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_PEN_TOUCH_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+
+#if MM_MOBILE
+	// The game is designed for a landscape screen
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	// Let the Android back button reach the game as a key press
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+
+#if defined(__TVOS__)
+	// The Siri Remote acts as a gamepad (menu button = back)
+	SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "1");
+#endif
+
 	// Initialize SDL video subsystem
 	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
@@ -102,9 +172,12 @@ static void Boot(int argc, char** argv)
 #endif // GLRENDER
 
 	// Create window
-	int windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+	SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #if GLRENDER
 	windowFlags |= SDL_WINDOW_OPENGL;
+#endif
+#if MM_MOBILE
+	windowFlags |= SDL_WINDOW_FULLSCREEN;
 #endif
 	gSDLWindow = SDL_CreateWindow(GAME_FULL_NAME " " GAME_VERSION, VISIBLE_WIDTH, VISIBLE_HEIGHT, windowFlags);
 	if (!gSDLWindow)
@@ -116,6 +189,19 @@ static void Boot(int argc, char** argv)
 	if (!SDLRender_Init())
 		throw std::runtime_error("Couldn't create SDL renderer.");
 #endif // GLRENDER
+
+#if defined(__ANDROID__)
+	// Android apps can't read their assets through regular file APIs: unpack them
+	// to internal storage (only when the APK's asset content has changed).
+	{
+		char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
+		if (!prefPath)
+			throw std::runtime_error("Couldn't locate Android asset storage.");
+		fs::path assetRoot(prefPath);
+		SDL_free(prefPath);
+		ExtractAndroidAssets(assetRoot);
+	}
+#endif
 
 	// Find path to game data folder
 	fs::path dataPath = FindGameData(executablePath);

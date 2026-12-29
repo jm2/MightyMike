@@ -60,6 +60,7 @@ extern	Boolean					gGameIsDemoFlag;
 
 extern	short					gPrefsFolderVRefNum;
 extern	long					gPrefsFolderDirID;
+extern	Boolean					gPrefsFolderOverride;		// set at boot if the platform picks its own prefs folder
 extern	Boolean					gGlobalFlagList[MAX_GLOBAL_FLAGS];
 
 #pragma mark - Main

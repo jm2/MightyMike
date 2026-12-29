@@ -30,6 +30,8 @@
 #include "version.h"
 #include "externs.h"
 #include "framebufferfilter.h"
+#include "touch_controls.h"
+#include "userdatabackup.h"
 #include <SDL3/SDL.h>
 
 /****************************/
@@ -381,7 +383,8 @@ void PlayArea(void)
 		if (GetNewNeedState(kNeed_Radar))				// see if show radar
 			DisplayBunnyRadar();
 
-		if (GetNewNeedState(kNeed_UIPause) || IsCmdQPressed())				// see if abort game
+		if (GetNewNeedState(kNeed_UIPause) || IsCmdQPressed()			// see if abort game
+			|| ConsumePendingBackgroundPause())							// (auto-pause when a mobile app goes to the background)
 		{
 			PauseAllChannels(true);
 			gAbortGameFlag = AskIfQuit();
@@ -736,6 +739,7 @@ delete:
 		gSaveName2x[SDL_strlen(gSaveName2x)-1] = '0'+gameNum;					// tag game # to end of filename
 		FSMakeFSSpec(gPrefsFolderVRefNum, gPrefsFolderDirID,gSaveName2x,&mySpec);
 		FSpDelete(&mySpec);
+		ForgetUserDataFile(gSaveName2x);
 		return;
 	}
 
@@ -851,16 +855,19 @@ SaveGameFile	saveGame;
 				/* GET FSSPEC & SEE IF DELETE OLD FILE */
 				/***************************************/
 
+	const char* savePath;
 	if (gPlayerMode == ONE_PLAYER)
 	{
 		gSaveName[SDL_strlen(gSaveName)-1] = '0'+gameNum;					// tag game # to end of filename
 		iErr = FSMakeFSSpec(gPrefsFolderVRefNum, gPrefsFolderDirID,gSaveName,&mySpec);
+		savePath = gSaveName;
 	}
 	else
 	{
 		gSaveName2x[SDL_strlen(gSaveName2x)-2] = '0'+gCurrentPlayer;			// tag player # to end of filename
 		gSaveName2x[SDL_strlen(gSaveName2x)-1] = '0'+gameNum;					// tag game # to end of filename
 		iErr = FSMakeFSSpec(gPrefsFolderVRefNum, gPrefsFolderDirID,gSaveName2x,&mySpec);
+		savePath = gSaveName2x;
 	}
 	if(iErr != fnfErr)
 		iErr = FSpDelete(&mySpec);
@@ -893,6 +900,8 @@ SaveGameFile	saveGame;
 	iErr = FSClose(fRefNum);
 	if (iErr != noErr)
 		DoAlert("Cannot Close Player Save File.  Disk may be locked or full.");
+	else
+		BackupUserDataFile(savePath);
 }
 
 
@@ -1274,7 +1283,14 @@ static void InitDefaultPrefs(void)
 	gGamePrefs.thermometerScreen = false;
 	gGamePrefs.debugInfoInTitleBar = false;
 	gGamePrefs.colorCorrection = true;
+	gGamePrefs.touchOverlayMode = kTouchOverlayMode_Auto;
+	gGamePrefs.touchMoveStick = kTouchMoveStick_Fixed;
+	gGamePrefs.touchOpacity = kTouchOpacity_Medium;
+	gGamePrefs.touchScale = TouchControls_GetDefaultScale();
 	SDL_memcpy(gGamePrefs.keys, kDefaultKeyBindings, sizeof(kDefaultKeyBindings));
+#if MM_MOBILE
+	gGamePrefs.displayMode = kDisplayMode_FullscreenStretched;	// mobile apps are always fullscreen
+#endif
 }
 
 /******************** LOAD PREFS **********************/
@@ -1331,6 +1347,17 @@ PrefsType	prefs;
 			(NUM_CONTROL_NEEDS - NUM_REMAPPABLE_NEEDS) * sizeof(kDefaultKeyBindings[0])
 	);
 
+	// Sanitize values that index into tables
+	if (prefs.touchOverlayMode >= NUM_TOUCH_OVERLAY_MODES)	prefs.touchOverlayMode = kTouchOverlayMode_Auto;
+	if (prefs.touchMoveStick >= NUM_TOUCH_MOVE_STICK_MODES)	prefs.touchMoveStick = kTouchMoveStick_Fixed;
+	if (prefs.touchOpacity >= NUM_TOUCH_OPACITY_LEVELS)		prefs.touchOpacity = kTouchOpacity_Medium;
+	if (prefs.touchScale >= NUM_TOUCH_SCALE_LEVELS)			prefs.touchScale = TouchControls_GetDefaultScale();
+	if (prefs.displayMode >= kDisplayMode_COUNT)			prefs.displayMode = kDisplayMode_FullscreenStretched;
+#if MM_MOBILE
+	if (prefs.displayMode == kDisplayMode_Windowed)			// mobile apps are always fullscreen
+		prefs.displayMode = kDisplayMode_FullscreenStretched;
+#endif
+
 	gGamePrefs = prefs;
 
 	return noErr;
@@ -1366,8 +1393,11 @@ long				count;
 				/* WRITE DATA */
 
 	count = sizeof(PrefsType);
-	FSWrite(refNum, &count, (Ptr)&gGamePrefs);
+	iErr = FSWrite(refNum, &count, (Ptr)&gGamePrefs);
 	FSClose(refNum);
+
+	if (iErr == noErr && count == sizeof(PrefsType))
+		BackupUserDataFile(":MightyMike:Prefs");
 }
 
 
@@ -1382,6 +1412,7 @@ void GameMain(void)
 
 	ToolBoxInit();
 	VerifySystem();
+	RestoreUserDataFiles();							// bring back files that tvOS may have purged
 
 	InitDefaultPrefs();
 	LoadPrefs();
