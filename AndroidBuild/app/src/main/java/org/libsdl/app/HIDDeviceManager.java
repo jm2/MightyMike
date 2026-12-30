@@ -22,6 +22,7 @@ import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 
@@ -349,17 +350,22 @@ public class HIDDeviceManager {
         if (usbDevice == null) {
             return;
         }
-        List<Integer> devices = new ArrayList<Integer>();
-        for (HIDDevice device : mDevicesById.values()) {
-            if (usbDevice.equals(device.getDevice())) {
-                devices.add(device.getId());
+        // Native threads read mDevicesById through getDevice(), so change it only under the lock.
+        // Shut the devices down after releasing it: shutdown() joins each device's input thread.
+        List<HIDDevice> devices = new ArrayList<HIDDevice>();
+        synchronized (this) {
+            Iterator<HIDDevice> it = mDevicesById.values().iterator();
+            while (it.hasNext()) {
+                HIDDevice device = it.next();
+                if (usbDevice.equals(device.getDevice())) {
+                    devices.add(device);
+                    it.remove();
+                }
             }
         }
-        for (int id : devices) {
-            HIDDevice device = mDevicesById.get(id);
-            mDevicesById.remove(id);
+        for (HIDDevice device : devices) {
             device.shutdown();
-            HIDDeviceDisconnected(id);
+            HIDDeviceDisconnected(device.getId());
         }
     }
 
@@ -369,30 +375,36 @@ public class HIDDeviceManager {
             return;
         }
         permission_granted = permission_granted && mUsbManager.hasPermission(usbDevice);
-        for (HIDDevice device : mDevicesById.values()) {
-            if (usbDevice.equals(device.getDevice())) {
-                boolean opened = false;
-                if (permission_granted) {
-                    opened = device.open();
+        // Find the devices under the lock, then open them without it: opening does USB I/O.
+        List<HIDDevice> devices = new ArrayList<HIDDevice>();
+        synchronized (this) {
+            for (HIDDevice device : mDevicesById.values()) {
+                if (usbDevice.equals(device.getDevice())) {
+                    devices.add(device);
                 }
-                HIDDeviceOpenResult(device.getId(), opened);
             }
+        }
+        for (HIDDevice device : devices) {
+            boolean opened = false;
+            if (permission_granted) {
+                opened = device.open();
+            }
+            HIDDeviceOpenResult(device.getId(), opened);
         }
     }
 
     private void connectHIDDeviceUSB(UsbDevice usbDevice) {
         synchronized (this) {
-            int interface_mask = 0;
+            // Interface numbers go up to 255, so a 32-bit mask (1 << id wraps at 32) can't track them.
+            HashSet<Integer> seen_interface_ids = new HashSet<Integer>();
             for (int interface_index = 0; interface_index < usbDevice.getInterfaceCount(); interface_index++) {
                 UsbInterface usbInterface = usbDevice.getInterface(interface_index);
                 if (isHIDDeviceInterface(usbDevice, usbInterface)) {
                     // Check to see if we've already added this interface
                     // This happens with the Xbox Series X controller which has a duplicate interface 0, which is inactive
-                    int interface_id = usbInterface.getId();
-                    if ((interface_mask & (1 << interface_id)) != 0) {
+                    if (!seen_interface_ids.add(usbInterface.getId())) {
                         continue;
                     }
-                    interface_mask |= (1 << interface_id);
 
                     HIDDeviceUSB device = new HIDDeviceUSB(this, usbDevice, interface_index);
                     int id = device.getId();

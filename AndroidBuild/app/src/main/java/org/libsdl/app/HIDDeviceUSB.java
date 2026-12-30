@@ -170,7 +170,7 @@ class HIDDeviceUSB implements HIDDevice {
             int offset = 0;
             int length = report.length;
             boolean skipped_report_id = false;
-            byte report_number = report[0];
+            int report_number = report[0] & 0xff; // unsigned: an ID of 0x80+ must not sign-extend over wValue's report type
 
             if (report_number == 0x0) {
                 ++offset;
@@ -215,7 +215,7 @@ class HIDDeviceUSB implements HIDDevice {
         int offset = 0;
         int length = report.length;
         boolean skipped_report_id = false;
-        byte report_number = report[0];
+        int report_number = report[0] & 0xff; // unsigned: an ID of 0x80+ must not sign-extend over wValue's report type
 
         if (mConnection == null) {
             Log.w(TAG, "readReport() called with no device connection");

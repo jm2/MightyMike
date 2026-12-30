@@ -1572,6 +1572,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     /** Result of current messagebox. Also used for blocking the calling thread. */
     protected final int[] messageboxSelection = new int[1];
 
+    /** Set when the current messagebox is dismissed. Guarded by messageboxSelection. */
+    private boolean messageboxDismissed;
+
     /**
      * This method is called by SDL using JNI.
      * Shows the messagebox from UI thread and block calling thread.
@@ -1591,7 +1594,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             final String[] buttonTexts,
             final int[] colors) {
 
-        messageboxSelection[0] = -1;
+        synchronized (messageboxSelection) {
+            messageboxSelection[0] = -1;
+            messageboxDismissed = false;
+        }
 
         // sanity checks
 
@@ -1623,7 +1629,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         synchronized (messageboxSelection) {
             try {
-                messageboxSelection.wait();
+                // Wait on the flag, not just for a notify: the dialog can be dismissed before
+                // this thread gets here, and wait() can also wake up spuriously.
+                while (!messageboxDismissed) {
+                    messageboxSelection.wait();
+                }
             } catch (InterruptedException ex) {
                 ex.printStackTrace();
                 return -1;
@@ -1671,7 +1681,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             @Override
             public void onDismiss(DialogInterface unused) {
                 synchronized (messageboxSelection) {
-                    messageboxSelection.notify();
+                    messageboxDismissed = true;
+                    messageboxSelection.notifyAll();
                 }
             }
         });
