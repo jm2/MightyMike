@@ -225,6 +225,7 @@ class Project:
         ]
         self.build_configs = []
         self.build_args = []
+        self.configure_env = None  # None: inherit this process's environment
 
     def prepare_dependencies(self):
         pass
@@ -237,7 +238,7 @@ class Project:
                 die(f"Path exists and isn't an old build directory: {self.dir_name}")
             shutil.rmtree(self.dir_name)
 
-        call(["cmake", "-S", ".", "-B", self.dir_name] + self.gen_args)
+        call(["cmake", "-S", ".", "-B", self.dir_name] + self.gen_args, env=self.configure_env)
 
     def build(self):
         build_command = ["cmake", "--build", self.dir_name]
@@ -281,6 +282,14 @@ class WindowsProject(Project):
         # Avoid RelWithDebInfo because bottom-of-the-barrel AVs may raise a false positive with such builds.
         self.build_configs = ["Release", "Debug"]
         self.build_args = ["-m"]  # multiprocessor compilation
+
+        # The build and package steps expect Visual Studio. Without -G, CMake picks the newest
+        # installed one, unless CMAKE_GENERATOR in the environment names another generator
+        # (such as Ninja, which would then reject -A). Leave such a setting out of configure.
+        env_generator = os.environ.get("CMAKE_GENERATOR", "")
+        if not args.G and env_generator and not env_generator.startswith("Visual Studio"):
+            log(f"Ignoring CMAKE_GENERATOR={env_generator}: pass -G to choose a generator.")
+            self.configure_env = {k: v for k, v in os.environ.items() if k.upper() != "CMAKE_GENERATOR"}
 
     def get_artifact_name(self):
         return f"{game_name}-{game_ver}-windows-{args.A}.zip"

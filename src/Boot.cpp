@@ -41,13 +41,6 @@ static fs::path GetAndroidAssetRoot(void)
 		throw std::runtime_error("Couldn't locate Android asset storage.");
 	fs::path internalStorage(prefPath);
 	SDL_free(prefPath);
-
-	// Builds that unpacked straight into <internal>/Data left a tree that would shadow
-	// the APK: remove it (only if our extraction marker says we created it).
-	std::error_code ec;
-	if (fs::exists(internalStorage / "Data" / ".asset-content", ec))
-		fs::remove_all(internalStorage / "Data", ec);
-
 	return AndroidAssetExtractionRoot(internalStorage);
 }
 #endif
