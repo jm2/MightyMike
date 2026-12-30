@@ -26,6 +26,7 @@
 #include "externs.h"
 #include "weapon.h"
 #include "font.h"
+#include "userdatabackup.h"
 
 static void DoDifficultyScreen(void);
 
@@ -606,7 +607,8 @@ ObjNode		*nameObj;
 		theChar = gTextInput[0];
 		EraseObjects();
 
-		if (GetNewSDLKeyState(SDL_SCANCODE_RETURN) || GetNewSDLKeyState(SDL_SCANCODE_KP_ENTER) || GetNewNeedState(kNeed_UIPause)) // see if done
+		if (GetNewSDLKeyState(SDL_SCANCODE_RETURN) || GetNewSDLKeyState(SDL_SCANCODE_KP_ENTER) || GetNewNeedState(kNeed_UIPause)
+			|| GetNewTouchConfirm()) // see if done
 			goto exit;
 
 
@@ -705,6 +707,8 @@ long		count;
 
 	iErr = FSClose(refNum);
 	GAME_ASSERT(iErr == noErr);
+
+	BackupUserDataFile(":MightyMike:HighScores");
 }
 
 

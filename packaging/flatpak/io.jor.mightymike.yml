@@ -1,0 +1,60 @@
+# Flatpak manifest for Mighty Mike.
+#
+# The game is plain SDL3 + OpenGL (no GTK/GNOME, no network access), so it targets the freedesktop runtime.
+# Although the 25.08 runtime provides SDL3, we build the repository's pinned SDL3
+# submodule as its own module first. This keeps the Flatpak on the same reviewed SDL
+# release as the other source-built targets instead of inheriting the runtime's
+# independently updated copy.
+#
+# Build locally with:
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.jor.mightymike.yml
+#   flatpak run io.jor.mightymike
+app-id: io.jor.mightymike
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: mightymike
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc               # X11 shared-memory
+  - --device=all              # OpenGL (dri) + game controllers; this flatpak has no granular
+                              # 'input' device type (valid types are dri, all, kvm, shm)
+  - --socket=pulseaudio
+
+modules:
+  # SDL3 -- build the repository's pinned release instead of the runtime copy.
+  - name: sdl3
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DSDL_SHARED=ON
+      - -DSDL_STATIC=OFF
+      - -DSDL_TESTS=OFF
+      - -DSDL_EXAMPLES=OFF
+    cleanup:
+      - /include
+      - /lib/cmake
+      - /lib/pkgconfig
+      - '*.a'
+    sources:
+      - type: dir
+        path: ../../extern/SDL3
+
+  # The game. MM_INSTALL lays out the FHS tree under /app (binary in /app/lib/mightymike,
+  # assets in /app/share/mightymike/Data, launcher at /app/bin/mightymike). SDL is the
+  # module above (already in /app/lib), so don't build or bundle another copy.
+  - name: mightymike
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - -DMM_INSTALL=ON
+      - -DBUILD_SDL_FROM_SOURCE=OFF
+      - -DMM_BUNDLE_SDL=OFF
+      - -DBUILD_TESTING=OFF
+    sources:
+      # Repo root (this manifest lives in packaging/flatpak/). extern/Pomme must be present,
+      # so clone with `git submodule update --init --recursive` before building.
+      - type: dir
+        path: ../..

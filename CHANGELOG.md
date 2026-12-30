@@ -1,8 +1,23 @@
 # Mighty Mike changelog
 
-- **3.0.3 (NOT RELEASED YET)**
+- **3.1.0 (NOT RELEASED YET)**
 
-    - Updated to SDL 3
+    - New ports: Android (phones, tablets and Android TV), iOS/iPadOS, and tvOS.
+    - On-screen touch controls for phones, tablets and touchscreen computers.
+      They appear on the first touch and hide as soon as a keyboard, mouse or
+      gamepad is used. In-game: a left stick to walk, a right stick to aim and
+      fire, and buttons for weapons, the bunny radar and pause. In menus: a D-pad
+      with OK/Back. Size, opacity and fixed/floating move stick are adjustable
+      under Settings → Touch Controls.
+    - Mobile: the game pauses and saves settings when sent to the background, and
+      the Android back button goes back in menus and pauses during play.
+    - Apple TV: saves, high scores and settings are mirrored into persistent
+      storage so tvOS can't purge them.
+    - Updated to SDL 3, built from a pinned source checkout on every platform.
+    - New Linux packages: deb, rpm, Arch and Flatpak (x86_64 and aarch64), plus a
+      Windows ARM64 build.
+    - Release builds are published straight from this repository's GitHub Actions
+      when a version tag is pushed.
     - **NOTE:** The Mac version now requires macOS 10.13.
 
 - **3.0.2 hotfix for Windows only (Feb. 5, 2023)**

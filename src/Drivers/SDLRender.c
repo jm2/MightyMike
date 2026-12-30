@@ -6,6 +6,8 @@
 #include "misc.h"
 #include "renderdrivers.h"
 #include "framebufferfilter.h"
+#include "touch_overlay.h"
+#include "input.h"
 
 #if _DEBUG
 #define CHECK_SDL_ERROR(success)										\
@@ -27,6 +29,8 @@ static void DoFatalSDLError(int error, const char* file, int line)
 static SDL_Renderer*	gSDLRenderer		= NULL;
 static SDL_Texture*		gSDLTexture			= NULL;
 static color_t*			gFinalFramebuffer	= NULL;
+static SDL_Texture*		gTouchAtlasTexture	= NULL;
+static bool				gTouchAtlasFailed	= false;
 const char*				gRendererName		= "NULL";
 Boolean					gCanDoHQStretch		= true;
 
@@ -75,6 +79,13 @@ void SDLRender_Shutdown(void)
 
 	SDLRender_NukeTextureAndBuffers();
 
+	if (gTouchAtlasTexture)
+	{
+		SDL_DestroyTexture(gTouchAtlasTexture);
+		gTouchAtlasTexture = NULL;
+	}
+	gTouchAtlasFailed = false;
+
 	if (gSDLRenderer)
 	{
 		SDL_DestroyRenderer(gSDLRenderer);
@@ -114,6 +125,79 @@ void SDLRender_InitTexture(void)
 	SDL_SetRenderLogicalPresentation(gSDLRenderer, VISIBLE_WIDTH, VISIBLE_HEIGHT, crisp ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE : SDL_LOGICAL_PRESENTATION_LETTERBOX);
 }
 
+static SDL_Texture* GetTouchAtlasTexture(void)
+{
+	if (gTouchAtlasTexture || gTouchAtlasFailed)
+		return gTouchAtlasTexture;
+
+	SDL_Surface* atlas = TouchOverlay_LoadAtlas();
+	if (atlas)
+	{
+		gTouchAtlasTexture = SDL_CreateTextureFromSurface(gSDLRenderer, atlas);
+		SDL_DestroySurface(atlas);
+	}
+
+	if (gTouchAtlasTexture)
+	{
+		SDL_SetTextureScaleMode(gTouchAtlasTexture, SDL_SCALEMODE_LINEAR);
+		if (!SDL_SetTextureBlendMode(gTouchAtlasTexture, SDL_BLENDMODE_BLEND_PREMULTIPLIED))
+			SDL_SetTextureBlendMode(gTouchAtlasTexture, SDL_BLENDMODE_BLEND);
+	}
+	else
+	{
+		gTouchAtlasFailed = true;
+		DisableTouchControls();
+	}
+
+	return gTouchAtlasTexture;
+}
+
+// Draw the touch overlay over the whole window, at native resolution,
+// regardless of the game's logical presentation (letterboxing, integer scaling).
+static void DrawTouchOverlay(void)
+{
+	// The whole window in pixels: the current (logical) output size would only be
+	// the letterboxed game area, which is smaller than the touch layout's window.
+	int pw = 0;
+	int ph = 0;
+	if (!SDL_GetRenderOutputSize(gSDLRenderer, &pw, &ph))
+		return;
+
+	TouchOverlayQuad quads[TOUCH_OVERLAY_MAX_QUADS];
+	int numQuads = TouchOverlay_BuildQuads(pw, ph, quads, TOUCH_OVERLAY_MAX_QUADS);
+	if (numQuads <= 0)
+		return;
+
+	SDL_Texture* atlas = GetTouchAtlasTexture();
+	if (!atlas)
+		return;
+
+	int logicalW = 0;
+	int logicalH = 0;
+	SDL_RendererLogicalPresentation logicalMode = SDL_LOGICAL_PRESENTATION_DISABLED;
+	SDL_GetRenderLogicalPresentation(gSDLRenderer, &logicalW, &logicalH, &logicalMode);
+	SDL_SetRenderLogicalPresentation(gSDLRenderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+
+	float atlasW = 0;
+	float atlasH = 0;
+	SDL_GetTextureSize(atlas, &atlasW, &atlasH);
+
+	for (int i = 0; i < numQuads; i++)
+	{
+		const TouchOverlayQuad* q = &quads[i];
+		SDL_FRect src = { q->u0 * atlasW, q->v0 * atlasH, (q->u1 - q->u0) * atlasW, (q->v1 - q->v0) * atlasH };
+		SDL_FRect dst = { q->x, q->y, q->w, q->h };
+
+		// Premultiplied alpha: scale color by alpha too
+		float c = q->tint * q->alpha;
+		SDL_SetTextureColorModFloat(atlas, c, c, c);
+		SDL_SetTextureAlphaModFloat(atlas, q->alpha);
+		SDL_RenderTexture(gSDLRenderer, atlas, &src, &dst);
+	}
+
+	SDL_SetRenderLogicalPresentation(gSDLRenderer, logicalW, logicalH, logicalMode);
+}
+
 void SDLRender_PresentFramebuffer(void)
 {
 	bool success = true;
@@ -140,6 +224,7 @@ void SDLRender_PresentFramebuffer(void)
 	SDL_RenderClear(gSDLRenderer);
 	success = SDL_RenderTexture(gSDLRenderer, gSDLTexture, NULL, NULL);
 	CHECK_SDL_ERROR(success);
+	DrawTouchOverlay();
 	SDL_RenderPresent(gSDLRenderer);
 }
 

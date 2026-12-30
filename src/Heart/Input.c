@@ -14,11 +14,15 @@
 #include <SDL3/SDL.h>
 #include <math.h>
 
+#include "myglobals.h"
 #include "misc.h"
 #include "input.h"
 #include "window.h"
 #include "structures.h"
 #include "externs.h"
+#include "main.h"
+#include "io.h"
+#include "touch_controls.h"
 
 /**********************/
 /*     PROTOTYPES     */
@@ -34,6 +38,7 @@ Byte				gNeedStates[NUM_CONTROL_NEEDS];
 
 static void ParseAltEnter(void);
 static void OnJoystickRemoved(SDL_JoystickID which);
+static void RefreshTouchLayout(void);
 
 /****************************/
 /*    CONSTANTS             */
@@ -55,10 +60,33 @@ enum
 const int16_t kJoystickDeadZone		= (33 * 32767 / 100);
 const int16_t kJoystickDeadZone_UI	= (66 * 32767 / 100);
 
+// While a thumb rests on the touch aim stick, the attack need is released for one
+// sim frame out of every kTouchAutoFirePeriod so that semi-automatic weapons keep
+// firing. The released frame is always odd, so full-auto weapons (which only fire
+// on even frames) lose nothing.
+#define kTouchAutoFirePeriod	6
+
+// Ghost-finger grace period (input updates) for OS gestures or transient drops.
+#define kTouchMaxGhostFrames	6
+
 
 /**********************/
 /*     VARIABLES      */
 /**********************/
+
+// Context-aware touch overlay (direct touchscreens only; hidden on boot on all
+// platforms and dismissed as soon as another input device is used).
+static TouchControllerState	gTouchState;
+static TouchLayout			gTouchLayout;
+static bool					gTouchLayoutValid = false;
+static float				gTouchLayoutLastW = 0.0f;
+static float				gTouchLayoutLastH = 0.0f;
+static TouchSafeInsets		gTouchLayoutLastInsets = {0};
+static TouchContext			gTouchLayoutLastContext = kTouchContext_Menu;
+static TouchConfig			gTouchLayoutLastConfig = {0};
+static bool					gTouchNeeds[NUM_CONTROL_NEEDS];
+static bool					gBackgroundPausePending = false;
+static bool					gTouchUnavailable = false;
 
 
 /**********************/
@@ -86,10 +114,264 @@ static inline void UpdateKeyState(Byte* state, bool downNow)
 	}
 }
 
+#pragma mark - Touch overlay
+
+static TouchConfig GetCurrentTouchConfig(void)
+{
+	TouchConfig cfg =
+	{
+		.overlayMode	= gGamePrefs.touchOverlayMode,
+		.moveStick		= gGamePrefs.touchMoveStick,
+		.opacity		= gGamePrefs.touchOpacity,
+		.scale			= gGamePrefs.touchScale,
+	};
+	return cfg;
+}
+
+static TouchContext GetCurrentTouchContext(void)
+{
+	if (gIsInGame && !gIsGamePaused && gDemoMode == DEMO_MODE_OFF)
+		return kTouchContext_Gameplay;
+	return kTouchContext_Menu;
+}
+
+static TouchSafeInsets GetTouchSafeInsets(void)
+{
+	TouchSafeInsets insets = {0};
+	if (!gSDLWindow)
+		return insets;
+
+	int winW = 0;
+	int winH = 0;
+	SDL_Rect safe = {0};
+	if (SDL_GetWindowSize(gSDLWindow, &winW, &winH) && winW > 0 && winH > 0
+		&& SDL_GetWindowSafeArea(gSDLWindow, &safe) && safe.w > 0 && safe.h > 0)
+	{
+		float fw = (float) winW;
+		float fh = (float) winH;
+		insets.left		= (float) safe.x / fw;
+		insets.top		= (float) safe.y / fh;
+		insets.right	= (float) (winW - (safe.x + safe.w)) / fw;
+		insets.bottom	= (float) (winH - (safe.y + safe.h)) / fh;
+	}
+	return insets;
+}
+
+static void RefreshTouchLayout(void)
+{
+	int winW = 640;
+	int winH = 480;
+	if (gSDLWindow)
+		SDL_GetWindowSize(gSDLWindow, &winW, &winH);
+
+	float lw = TouchControls_GetLogicalWidth(winW, winH);
+	float lh = TouchControls_GetLogicalHeight(winW, winH);
+	TouchSafeInsets insets = GetTouchSafeInsets();
+	TouchContext context = GetCurrentTouchContext();
+	TouchConfig cfg = GetCurrentTouchConfig();
+
+	if (gTouchLayoutValid
+		&& lw == gTouchLayoutLastW
+		&& lh == gTouchLayoutLastH
+		&& 0 == SDL_memcmp(&insets, &gTouchLayoutLastInsets, sizeof(insets))
+		&& context == gTouchLayoutLastContext
+		&& 0 == SDL_memcmp(&cfg, &gTouchLayoutLastConfig, sizeof(cfg)))
+	{
+		return;
+	}
+
+	TouchControls_ComputeLayout(lw, lh, &insets, context, &cfg, &gTouchLayout);
+	gTouchLayoutLastW = lw;
+	gTouchLayoutLastH = lh;
+	gTouchLayoutLastInsets = insets;
+	gTouchLayoutLastContext = context;
+	gTouchLayoutLastConfig = cfg;
+	gTouchLayoutValid = true;
+}
+
+bool IsTouchControlsVisible(void)
+{
+#if defined(__TVOS__)
+	return false;		// the Siri Remote is an indirect touch surface; it acts as a gamepad
+#else
+	if (gGamePrefs.touchOverlayMode == kTouchOverlayMode_Off
+		&& GetCurrentTouchContext() != kTouchContext_Menu)
+	{
+		return false;
+	}
+	return gTouchState.visible;
+#endif
+}
+
+const TouchLayout* GetTouchOverlayLayout(void)
+{
+	if (!gTouchLayoutValid)
+		RefreshTouchLayout();
+	return &gTouchLayout;
+}
+
+const TouchControllerState* GetTouchOverlayState(void)
+{
+	return &gTouchState;
+}
+
+void HideTouchControls(void)
+{
+	TouchControls_Hide(&gTouchState);
+	SDL_memset(gTouchNeeds, 0, sizeof(gTouchNeeds));
+}
+
+void RevealTouchControlsForTest(void)
+{
+	if (!gTouchUnavailable)
+		gTouchState.visible = true;
+}
+
+void DisableTouchControls(void)
+{
+	// Invisible controls would be worse than none: stop listening to the touchscreen
+	if (!gTouchUnavailable)
+		SDL_Log("Touch controls disabled: the overlay can't be drawn");
+	gTouchUnavailable = true;
+	TouchControls_ClearFingers(&gTouchState);
+	HideTouchControls();
+}
+
+bool ConsumePendingBackgroundPause(void)
+{
+	if (!gBackgroundPausePending)
+		return false;
+	gBackgroundPausePending = false;
+	return true;
+}
+
+static bool SDLCALL HandleAppLifecycleEvent(void* userdata, SDL_Event* event)
+{
+	(void) userdata;
+
+	switch (event->type)
+	{
+		case SDL_EVENT_WILL_ENTER_BACKGROUND:
+			// Mobile OSes may kill a backgrounded process without further notice.
+			SavePrefs();
+			TouchControls_ClearFingers(&gTouchState);
+			if (GetCurrentTouchContext() == kTouchContext_Gameplay)
+			{
+				// Auto-pause so that players don't resume in the middle of a fight,
+				// and so that touch-only devices with the overlay turned off can
+				// still reach the quit dialog.
+				gBackgroundPausePending = true;
+			}
+			break;
+
+		case SDL_EVENT_DID_ENTER_BACKGROUND:
+			TouchControls_ClearFingers(&gTouchState);
+			break;
+
+		default:
+			break;
+	}
+
+	return true;
+}
+
+static void PruneGhostTouchFingers(void)
+{
+#if !defined(__TVOS__)
+	if (!gTouchState.visible)
+		return;
+
+	bool anyActive = false;
+	for (int i = 0; i < TOUCH_MAX_FINGERS; i++)
+		anyActive |= gTouchState.fingers[i].active;
+	if (!anyActive)
+		return;
+
+	TouchLiveFinger liveFingers[TOUCH_MAX_FINGERS * 2];
+	int numLiveFingers = 0;
+
+	int numDevices = 0;
+	SDL_TouchID* devices = SDL_GetTouchDevices(&numDevices);
+	if (devices)
+	{
+		for (int d = 0; d < numDevices; d++)
+		{
+			SDL_TouchID tid = devices[d];
+			if (!TouchControls_IsDirectTouchDeviceAllowed(tid, SDL_GetTouchDeviceType(tid), SDL_GetTouchDeviceName(tid)))
+				continue;
+
+			int numFingers = 0;
+			SDL_Finger** fingers = SDL_GetTouchFingers(tid, &numFingers);
+			if (!fingers)
+				continue;
+
+			for (int f = 0; f < numFingers && numLiveFingers < (int)SDL_arraysize(liveFingers); f++)
+			{
+				liveFingers[numLiveFingers].touchId = tid;
+				liveFingers[numLiveFingers].fingerId = fingers[f]->id;
+				numLiveFingers++;
+			}
+			SDL_free(fingers);
+		}
+		SDL_free(devices);
+	}
+
+	TouchControls_PruneMissingFingers(&gTouchState, liveFingers, numLiveFingers, kTouchMaxGhostFrames);
+#endif
+}
+
+static void UpdateTouchNeeds(void)
+{
+	SDL_memset(gTouchNeeds, 0, sizeof(gTouchNeeds));
+
+	if (!IsTouchControlsVisible())
+		return;
+
+	const TouchOutputState* out = &gTouchState.output;
+
+	if (gTouchLayout.context == kTouchContext_Gameplay)
+	{
+		gTouchNeeds[kNeed_Up]			= out->up;
+		gTouchNeeds[kNeed_Down]			= out->down;
+		gTouchNeeds[kNeed_Left]			= out->left;
+		gTouchNeeds[kNeed_Right]		= out->right;
+		gTouchNeeds[kNeed_PrevWeapon]	= out->prevWeapon;
+		gTouchNeeds[kNeed_NextWeapon]	= out->nextWeapon;
+		gTouchNeeds[kNeed_Radar]		= out->radar;
+		gTouchNeeds[kNeed_UIPause]		= out->pause;
+		gTouchNeeds[kNeed_Attack]		= out->fire && (gFrames % kTouchAutoFirePeriod) != (kTouchAutoFirePeriod - 1);
+	}
+	else
+	{
+		gTouchNeeds[kNeed_UIUp]			= out->uiUp;
+		gTouchNeeds[kNeed_UIDown]		= out->uiDown;
+		gTouchNeeds[kNeed_UILeft]		= out->uiLeft;
+		gTouchNeeds[kNeed_UIRight]		= out->uiRight;
+		gTouchNeeds[kNeed_UIConfirm]	= out->uiConfirm;
+		gTouchNeeds[kNeed_UIBack]		= out->uiBack;
+	}
+}
+
+static void DeactivateTouchControls(void)
+{
+	if (gTouchState.visible)
+		HideTouchControls();
+}
+
 /************************* INIT INPUT *********************************/
 
 void InitInput(void)
 {
+	TouchControls_Reset(&gTouchState);
+	gTouchLayoutValid = false;
+	gBackgroundPausePending = false;
+	SDL_memset(gTouchNeeds, 0, sizeof(gTouchNeeds));
+
+	// Remove-then-add is idempotent and self-heals across SDL_Quit()/SDL_Init()
+	// when Android reuses the process.
+	SDL_RemoveEventWatch(HandleAppLifecycleEvent, NULL);
+	if (!SDL_AddEventWatch(HandleAppLifecycleEvent, NULL))
+		SDL_Log("Couldn't install app lifecycle event watch: %s", SDL_GetError());
 }
 
 
@@ -104,6 +386,9 @@ void UpdateInput(void)
 	/**********************/
 
 	int mouseWheelDelta = 0;
+
+	gTouchState.freshTapPending = false;		// a fresh tap only counts during the frame it happened
+	RefreshTouchLayout();						// keep layout fresh for this frame's hit-testing
 
 	SDL_PumpEvents();
 	SDL_Event event;
@@ -120,7 +405,15 @@ void UpdateInput(void)
 			return;
 
 		case SDL_EVENT_WINDOW_RESIZED:
+		case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+		case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
 			OnChangeIntegerScaling();
+			gTouchLayoutValid = false;
+			break;
+
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+		case SDL_EVENT_WINDOW_MINIMIZED:
+			TouchControls_ClearFingers(&gTouchState);		// prevent stuck controls across focus loss
 			break;
 
 		case SDL_EVENT_TEXT_INPUT:
@@ -135,12 +428,95 @@ void UpdateInput(void)
 			OnJoystickRemoved(event.gdevice.which);
 			break;
 
+		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+		case SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN:
+			DeactivateTouchControls();
+			break;
+
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+			if (SDL_abs(event.gaxis.value) > kJoystickDeadZone)
+				DeactivateTouchControls();
+			break;
+
+		case SDL_EVENT_KEY_DOWN:
+			// Ignore key repeat, and the Android back key (it belongs to the touchscreen's navigation bar).
+			// Typing on the on-screen keyboard (high score name entry) doesn't count either.
+			if (!event.key.repeat
+				&& event.key.scancode != SDL_SCANCODE_AC_BACK
+				&& !(SDL_HasScreenKeyboardSupport() && SDL_ScreenKeyboardShown(gSDLWindow)))
+			{
+				DeactivateTouchControls();
+			}
+			break;
+
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+			if (event.button.which != SDL_TOUCH_MOUSEID)
+				DeactivateTouchControls();
+			break;
+
+		case SDL_EVENT_MOUSE_MOTION:
+			if (event.motion.which != SDL_TOUCH_MOUSEID)
+				TouchControls_HandleMouseMotion(&gTouchState, event.motion.xrel, event.motion.yrel);
+			break;
+
 		case SDL_EVENT_MOUSE_WHEEL:
 			mouseWheelDelta += event.wheel.y;
 			mouseWheelDelta += event.wheel.x;
+			if (event.wheel.which != SDL_TOUCH_MOUSEID)
+				DeactivateTouchControls();
+			break;
+
+#if !defined(__TVOS__)
+		// Direct touchscreen input (never activated by motion, trackpads,
+		// mouse/pen-emulated touch, or gamepad touchpads).
+		case SDL_EVENT_FINGER_DOWN:
+		{
+			if (gTouchUnavailable)
+				break;
+			SDL_TouchID tid = event.tfinger.touchID;
+			SDL_TouchDeviceType dtype = SDL_GetTouchDeviceType(tid);
+			const char* dname = SDL_GetTouchDeviceName(tid);
+			TouchConfig cfg = GetCurrentTouchConfig();
+			bool wasVisible = gTouchState.visible;
+			RefreshTouchLayout();		// a resize earlier in this batch may have invalidated it
+			if (TouchControls_HandleFingerDown(&gTouchState, &cfg, &gTouchLayout,
+					tid, dtype, dname, event.tfinger.fingerID, event.tfinger.x, event.tfinger.y))
+			{
+				if (!wasVisible)
+					SDL_Log("Touch overlay activated: touchID=%llu type=%d name='%s'",
+							(unsigned long long) tid, (int) dtype, dname ? dname : "");
+			}
 			break;
 		}
+
+		case SDL_EVENT_FINGER_MOTION:
+		{
+			SDL_TouchID tid = event.tfinger.touchID;
+			RefreshTouchLayout();
+			TouchControls_HandleFingerMotion(&gTouchState, &gTouchLayout,
+					tid, SDL_GetTouchDeviceType(tid), SDL_GetTouchDeviceName(tid),
+					event.tfinger.fingerID, event.tfinger.x, event.tfinger.y);
+			break;
+		}
+
+		case SDL_EVENT_FINGER_UP:
+		case SDL_EVENT_FINGER_CANCELED:
+			TouchControls_HandleFingerUp(&gTouchState, event.tfinger.touchID, event.tfinger.fingerID);
+			break;
+#endif
+		}
 	}
+
+	// --------------------------------------------
+	// Evaluate touch controls for this frame
+
+	RefreshTouchLayout();
+	PruneGhostTouchFingers();
+	{
+		TouchConfig cfg = GetCurrentTouchConfig();
+		TouchControls_Evaluate(&gTouchState, &cfg, &gTouchLayout);
+	}
+	UpdateTouchNeeds();
 
 	// --------------------------------------------
 	// Update raw keyboard state
@@ -233,6 +609,12 @@ void UpdateInput(void)
 			}
 		}
 
+		// Android system back key acts like Escape
+		if (i == kNeed_UIBack || i == kNeed_UIPause)
+			downNow |= KEYSTATE_ACTIVE_BIT & gRawKeyboardState[SDL_SCANCODE_AC_BACK];
+
+		downNow |= gTouchNeeds[i];
+
 		UpdateKeyState(&gNeedStates[i], downNow);
 	}
 }
@@ -247,6 +629,10 @@ void ClearInput(void)
 
 static void ParseAltEnter(void)
 {
+#if MM_MOBILE
+	return;		// always fullscreen
+#endif
+
 	if ((GetSDLKeyState(SDL_SCANCODE_LALT) || GetSDLKeyState(SDL_SCANCODE_RALT))
 		&& GetNewSDLKeyState(SDL_SCANCODE_RETURN))
 	{
@@ -279,7 +665,19 @@ static void ParseAltEnter(void)
 
 bool UserWantsOut(void)
 {
-	return GetNewNeedState(kNeed_UIConfirm) || GetNewNeedState(kNeed_UIBack);
+	if (GetNewNeedState(kNeed_UIConfirm) || GetNewNeedState(kNeed_UIBack))
+		return true;
+
+	// A direct touchscreen tap on empty space dismisses splash screens, cutscenes, the radar...
+	if (GetCurrentTouchContext() == kTouchContext_Menu && TouchControls_ConsumeFreshTap(&gTouchState))
+		return true;
+
+	return false;
+}
+
+bool GetNewTouchConfirm(void)
+{
+	return gTouchNeeds[kNeed_UIConfirm] && GetNewNeedState(kNeed_UIConfirm);
 }
 
 bool UserWantsOutContinuous(void)
@@ -415,6 +813,12 @@ static void OnJoystickRemoved(SDL_JoystickID which)
 
 int32_t GetLeftStickMagnitude_Fix32(void)
 {
+	if (IsTouchControlsVisible() && gTouchLayout.context == kTouchContext_Gameplay
+		&& gTouchState.output.moveMagnitude > 0.0f)
+	{
+		return (int32_t)(0x10000 * gTouchState.output.moveMagnitude);
+	}
+
 	if (!gSDLGamepad)
 	{
 		return 0;
@@ -435,6 +839,14 @@ int32_t GetLeftStickMagnitude_Fix32(void)
 
 short GetRightStick8WayAim(void)
 {
+	if (IsTouchControlsVisible() && gTouchLayout.context == kTouchContext_Gameplay
+		&& gTouchState.output.aim != TOUCH_AIM_NONE)
+	{
+		_Static_assert(AIM_UP == 0 && AIM_RIGHT == 2 && AIM_DOWN == 4 && AIM_LEFT == 6 && AIM_UP_LEFT == 7,
+			"touch aim octants must match AIM_xxx numbering");
+		return (short) gTouchState.output.aim;
+	}
+
 	if (!gSDLGamepad)
 	{
 		return AIM_NONE;

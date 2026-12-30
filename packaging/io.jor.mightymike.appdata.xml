@@ -62,12 +62,25 @@
     </screenshot>
   </screenshots>
 
-  <url type="homepage">https://jorio.itch.io/mightymike</url>
+  <url type="homepage">https://github.com/jm2/MightyMike</url>
   <url type="donation">https://ko-fi.com/jorio</url>
-  <url type="vcs-browser">https://github.com/jorio/MightyMike</url>
-  <url type="bugtracker">https://github.com/jorio/MightyMike/issues</url>
+  <url type="vcs-browser">https://github.com/jm2/MightyMike</url>
+  <url type="bugtracker">https://github.com/jm2/MightyMike/issues</url>
 
   <releases>
+    <release version="3.1.0" date="2026-12-29">
+      <url>https://github.com/jm2/MightyMike/releases/tag/v3.1.0</url>
+      <description>
+        <p>New in this release:</p>
+        <ul>
+          <li>New Android, iPhone, iPad, and Apple TV versions</li>
+          <li>On-screen touch controls for phones, tablets, and touchscreen computers, with adjustable size, opacity, and stick placement</li>
+          <li>Saves and settings are kept safe when the app is suspended, and Apple TV save data can no longer be purged by tvOS</li>
+          <li>One pinned SDL3 source checkout across every supported platform</li>
+          <li>New Linux packages (deb, rpm, Arch, Flatpak, AppImage) and signed release builds published straight from GitHub</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.0.2" date="2023-01-28">
       <url>https://github.com/jorio/MightyMike/releases/tag/v3.0.2</url>
       <description>

@@ -233,9 +233,9 @@ void SetPaletteColor(struct GamePalette_s *palette, int index, const RGBColor *c
 		uint8_t blue = gLinearToSRGB[srgbBlue];
 
 		color32 = 0x000000FF
-				| (red << 24)
-				| (green << 16)
-				| (blue << 8);
+				| ((uint32_t) red << 24)
+				| ((uint32_t) green << 16)
+				| ((uint32_t) blue << 8);
 		
 		color16 = ((red >> 3) << 11)
 				| ((green >> 2) << 5)

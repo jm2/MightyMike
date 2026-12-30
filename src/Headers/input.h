@@ -18,3 +18,11 @@ bool GetNeedState(int needID);
 SDL_Gamepad* TryOpenGamepad(bool showMessage);
 int32_t GetLeftStickMagnitude_Fix32(void);
 short GetRightStick8WayAim(void);
+
+// Touch overlay
+bool IsTouchControlsVisible(void);
+void HideTouchControls(void);
+void DisableTouchControls(void);
+void RevealTouchControlsForTest(void);
+bool GetNewTouchConfirm(void);
+bool ConsumePendingBackgroundPause(void);

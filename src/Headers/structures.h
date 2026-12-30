@@ -300,9 +300,13 @@ struct PrefsType
 	Boolean		thermometerScreen;
 	Boolean		debugInfoInTitleBar;
 	Boolean		colorCorrection;
+	Byte		touchOverlayMode;		// TouchOverlayMode
+	Byte		touchMoveStick;			// TouchMoveStickMode
+	Byte		touchOpacity;			// TouchOpacityLevel
+	Byte		touchScale;				// TouchScaleLevel
 	KeyBinding	keys[NUM_CONTROL_NEEDS];
 };
 typedef struct PrefsType PrefsType;
 
-#define PREFS_MAGIC "Mighty Mike Prefs v5"
+#define PREFS_MAGIC "Mighty Mike Prefs v6"
 

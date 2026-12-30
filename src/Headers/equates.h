@@ -6,6 +6,16 @@
 
 #pragma once
 
+			/* PLATFORM */
+
+// Phones, tablets and TVs: the app is always fullscreen, there are no windows
+// to size or monitors to pick, and the OS may suspend us at any time.
+#if defined(__ANDROID__) || defined(__IOS__) || defined(__TVOS__)
+	#define MM_MOBILE 1
+#else
+	#define MM_MOBILE 0
+#endif
+
 #define		MAX_COLLISIONS		40
 
 #define		MAX_GLOBAL_FLAGS	10

@@ -168,9 +168,9 @@ Handle LoadTGA(
 				uint8_t green = palette[i*3 + 1];
 				uint8_t blue  = palette[i*3 + 0];
 				uint32_t combined = 0x000000FF
-								  | (red << 24)
-								  | (green << 16)
-								  | (blue << 8);
+								  | ((uint32_t) red << 24)
+								  | ((uint32_t) green << 16)
+								  | ((uint32_t) blue << 8);
 
 
 				RGBColor rgbColor = U32ToRGBColor(combined);

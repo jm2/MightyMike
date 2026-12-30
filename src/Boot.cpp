@@ -9,6 +9,10 @@
 #include "PommeFiles.h"
 #include "PommeInit.h"
 
+#if defined(__ANDROID__)
+#include "assetextract.h"
+#endif
+
 extern "C"
 {
 	#include "externs.h"
@@ -18,15 +22,64 @@ extern "C"
 
 	SDL_Window* gSDLWindow = nullptr;
 	FSSpec gDataSpec;
+	Boolean gPrefsFolderOverride = false;
+	int gSmokeTestFrames = 0;
+	Boolean gSmokeTestTouchOverlay = false;
 
 	void GameMain(void);
 }
+
+#if defined(__ANDROID__)
+// Where the APK's assets are unpacked. This must NOT be the root of internal storage:
+// SDL resolves a relative path like "Data/foo" against internal storage before it looks
+// in the APK, so files unpacked to <internal>/Data would shadow the APK's own copies and
+// an app update could never refresh them.
+static fs::path GetAndroidAssetRoot(void)
+{
+	char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
+	if (!prefPath)
+		throw std::runtime_error("Couldn't locate Android asset storage.");
+	fs::path internalStorage(prefPath);
+	SDL_free(prefPath);
+	return AndroidAssetExtractionRoot(internalStorage);
+}
+#endif
+
+#if defined(__TVOS__)
+// tvOS apps may only write to their (purgeable) Caches folder, which SDL_GetPrefPath
+// points to. Durable copies of the player's files live in NSUserDefaults (see userdatabackup.h).
+static void SetUpTVOSPrefsFolder(void)
+{
+	char* prefPath = SDL_GetPrefPath("Pangea Software", GAME_NAME);
+	if (!prefPath)
+		return;
+
+	fs::path folder(prefPath);
+	SDL_free(prefPath);
+
+	std::error_code ec;
+	fs::create_directories(folder, ec);
+
+	// HostPathToFSSpec gives us the spec of an item inside `folder`: its parID is the folder's dirID.
+	FSSpec spec = Pomme::Files::HostPathToFSSpec(folder / "MightyMike");
+	gPrefsFolderVRefNum = spec.vRefNum;
+	gPrefsFolderDirID = spec.parID;
+	gPrefsFolderOverride = true;
+}
+#endif
 
 static fs::path FindGameData(const char* executablePath)
 {
 	fs::path dataPath;
 
 	int attemptNum = 0;
+
+#if defined(__ANDROID__)
+	// The APK's assets were extracted to internal storage at boot (see ExtractAndroidAssets)
+	dataPath = GetAndroidAssetRoot() / "Data";
+	attemptNum = 3;		// don't look anywhere else
+	goto verify;
+#endif
 
 #if !(__APPLE__)
 	attemptNum++;		// skip macOS special case #0
@@ -38,9 +91,13 @@ static fs::path FindGameData(const char* executablePath)
 tryAgain:
 	switch (attemptNum)
 	{
-		case 0:			// special case for macOS app bundles
+		case 0:			// special case for app bundles
 			dataPath = executablePath;
-			dataPath = dataPath.parent_path().parent_path() / "Resources";
+#if defined(__IOS__) || defined(__TVOS__)
+			dataPath = dataPath.parent_path() / "Data";						// flat iOS/tvOS bundle
+#else
+			dataPath = dataPath.parent_path().parent_path() / "Resources";	// macOS bundle
+#endif
 			break;
 
 		case 1:
@@ -56,6 +113,9 @@ tryAgain:
 			throw std::runtime_error("Couldn't find the Data folder.");
 	}
 
+#if defined(__ANDROID__)
+verify:
+#endif
 	attemptNum++;
 
 	dataPath = dataPath.lexically_normal();
@@ -77,9 +137,45 @@ tryAgain:
 	return dataPath;
 }
 
+#if !MM_MOBILE
+// Command-line flags for automated tests:
+//   --smoke-test-frames N    quit cleanly after presenting N frames
+//   --smoke-touch-overlay    show the on-screen touch controls from the start
+static void ParseCommandLine(int argc, char** argv)
+{
+	for (int i = 1; i < argc; i++)
+	{
+		std::string arg = argv[i];
+
+		if (arg == "--smoke-test-frames")
+		{
+			if (i + 1 >= argc)
+				throw std::runtime_error("--smoke-test-frames requires a value");
+			const char* value = argv[++i];
+			char* end = nullptr;
+			long frames = strtol(value, &end, 10);
+			if (end == value || *end != '\0' || frames < 1 || frames > 36000)
+				throw std::runtime_error(std::string("Invalid --smoke-test-frames value '") + value + "' (expected 1..36000)");
+			gSmokeTestFrames = (int) frames;
+		}
+		else if (arg == "--smoke-touch-overlay")
+		{
+			gSmokeTestTouchOverlay = true;
+		}
+	}
+
+	if (gSmokeTestTouchOverlay && !gSmokeTestFrames)
+		throw std::runtime_error("--smoke-touch-overlay requires --smoke-test-frames");
+}
+#endif
+
 static void Boot(int argc, char** argv)
 {
 	const char* executablePath = argc > 0 ? argv[0] : NULL;
+
+#if !MM_MOBILE
+	ParseCommandLine(argc, argv);
+#endif
 
 	SDL_SetAppMetadata(GAME_FULL_NAME, GAME_VERSION, GAME_IDENTIFIER);
 #if _DEBUG
@@ -90,6 +186,29 @@ static void Boot(int argc, char** argv)
 
 	// Start our "machine"
 	Pomme::Init();
+
+#if defined(__TVOS__)
+	SetUpTVOSPrefsFolder();
+#endif
+
+	// Keep touch and mouse/pen input streams strictly separated so that desktop mice,
+	// pens, trackpads, and synthetic touch-to-mouse events never spuriously
+	// activate or dismiss the touch overlay.
+	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_PEN_TOUCH_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+
+#if MM_MOBILE
+	// The game is designed for a landscape screen
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	// Let the Android back button reach the game as a key press
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+
+#if defined(__TVOS__)
+	// The Siri Remote acts as a gamepad (menu button = back)
+	SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "1");
+#endif
 
 	// Initialize SDL video subsystem
 	if (!SDL_Init(SDL_INIT_VIDEO))
@@ -102,9 +221,12 @@ static void Boot(int argc, char** argv)
 #endif // GLRENDER
 
 	// Create window
-	int windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+	SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #if GLRENDER
 	windowFlags |= SDL_WINDOW_OPENGL;
+#endif
+#if MM_MOBILE
+	windowFlags |= SDL_WINDOW_FULLSCREEN;
 #endif
 	gSDLWindow = SDL_CreateWindow(GAME_FULL_NAME " " GAME_VERSION, VISIBLE_WIDTH, VISIBLE_HEIGHT, windowFlags);
 	if (!gSDLWindow)
@@ -116,6 +238,12 @@ static void Boot(int argc, char** argv)
 	if (!SDLRender_Init())
 		throw std::runtime_error("Couldn't create SDL renderer.");
 #endif // GLRENDER
+
+#if defined(__ANDROID__)
+	// Android apps can't read their assets through regular file APIs: unpack them
+	// to internal storage (only when the APK's asset content has changed).
+	ExtractAndroidAssets(GetAndroidAssetRoot());
+#endif
 
 	// Find path to game data folder
 	fs::path dataPath = FindGameData(executablePath);
